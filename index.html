@@ -12,6 +12,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="app.js" defer></script>
 <script src="samples.js" defer></script>
+<script src="orders.js" defer></script>
 </head>
 <body>
 
@@ -48,7 +49,7 @@
         <p id="hello-sub" class="muted"></p>
       </div>
       <div class="hello-actions">
-        <a id="btn-order" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer">＋ 新增訂貨申請</a>
+        <a id="btn-order" class="btn btn-primary" href="#orders/new">＋ 新增訂貨申請</a>
         <button id="btn-collapse-all" class="btn btn-ghost">全部收合</button>
         <button id="btn-expand-all" class="btn btn-ghost">全部展開</button>
       </div>
@@ -58,6 +59,7 @@
     <p id="foot" class="muted small"></p>
   </main>
   <main id="view-samples" class="wrap main" hidden></main>
+  <main id="view-orders" class="wrap main" hidden></main>
 </div>
 
 <div id="drawer" class="drawer-bg" hidden>

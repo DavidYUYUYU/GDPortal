@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v0.3.0
+/* GD 業務總入口 前端 v0.4.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -143,9 +143,8 @@
     $('me-name').textContent = D.me.name;
     $('me-role').textContent = D.me.role;
     $('me-avatar').textContent = (D.me.name || '?').slice(0, 2).toUpperCase();
-    const o = safeUrl(D.orderUrl);
-    $('btn-order').hidden = !o;
-    if (o) $('btn-order').href = o;
+    $('btn-order').hidden = !D.sections.some((s) => s.id === 'core');
+    $('btn-order').href = '#orders/new';
     $('ver').textContent = D.version ? '版本 ' + D.version : '';
     $('foot').textContent = '隱藏的區塊可以在右上角「版面設定」打開';
   }
@@ -201,11 +200,18 @@
     const grid = el('div', { class: 'core-grid' });
 
     // 業務訂貨
+    const os = D.orders || {};
+    const ostat = (n, label, cls) => el('div', { class: 'stat' + (cls && n ? ' ' + cls : '') }, [el('b', { text: String(n || 0) }), el('span', { class: 'muted small', text: label })]);
     grid.appendChild(el('article', { class: 'card' }, [
       el('h2', { text: '業務訂貨' }),
-      el('p', { class: 'muted small', text: 'GD 訂貨平台 · 向原廠補貨申請、追蹤到貨' }),
-      el('p', { class: 'small', text: '訂貨狀態請到訂貨平台查看（下一版會在這裡顯示你的待辦數量）。' }),
-      linkOrSpan(D.orderUrl, 'card-link', ['進入訂貨平台 →'])
+      el('p', { class: 'muted small', text: '向原廠補貨申請 · 追蹤到貨' }),
+      os.error ? el('p', { class: 'warn small', text: os.error }) : el('div', { class: 'stats' }, [
+        ostat(os.registered, '處理中'), ostat(os.ordered, '已下訂'), ostat(os.soon, '7 天內到台', 'hi'), ostat(os.late, '趕不上需求日', 'bad')
+      ].concat(os.canManage ? [ostat(os.toHandle, '待我處理', 'hi'), ostat(os.urgent, '急件', 'bad')] : [])),
+      el('div', { class: 'cust-act' }, [
+        el('a', { class: 'btn btn-primary', href: '#orders/new', text: '＋ 新增申請' }),
+        el('a', { class: 'btn btn-outline', href: os.canManage ? '#orders/manage' : '#orders/mine', text: os.canManage ? '管理' : '我的申請' })
+      ])
     ]));
 
     // 技術文件
@@ -536,11 +542,17 @@
   /* ---------- 分頁切換（#samples 開樣品借還；手機返回鍵也能回首頁） ---------- */
 
   function route() {
-    const onSamples = location.hash === '#samples' && D && D.sections.some((s) => s.id === 'samples');
-    $('home').hidden = !!onSamples;
-    $('view-samples').hidden = !onSamples;
-    if (onSamples) { window.GDSamples.open($('view-samples')); window.scrollTo(0, 0); }
-    else if (window.GDSamples) window.GDSamples.close();
+    const h = location.hash.replace(/^#/, '').split('/');
+    const has = (id) => D && D.sections.some((s) => s.id === id);
+    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : '';
+    $('home').hidden = !!view;
+    $('view-samples').hidden = view !== 'samples';
+    $('view-orders').hidden = view !== 'orders';
+    if (view !== 'samples' && window.GDSamples) window.GDSamples.close();
+    if (view !== 'orders' && window.GDOrders) window.GDOrders.close();
+    if (view === 'samples') window.GDSamples.open($('view-samples'));
+    if (view === 'orders') window.GDOrders.open($('view-orders'), h[1]);
+    if (view) window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
 
