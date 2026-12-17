@@ -152,7 +152,7 @@
     const roleBoxes = A.roles.map((r) => { const c = el('input', { type: 'checkbox', value: r, id: 'ap-r-' + r }); c.checked = p.roles.indexOf(r) >= 0; return c; });
     const users = A.users.filter((u) => u.on || p.emails.indexOf(u.email) >= 0);
     const userBoxes = users.map((u, i) => { const c = el('input', { type: 'checkbox', value: u.email, id: 'ap-u-' + i }); c.checked = p.emails.indexOf(u.email) >= 0; return c; });
-    const sensitive = ['inventory', 'customer', 'si', 'stocklevel'].indexOf(p.id) >= 0;
+    const sensitive = ['inventory', 'customer', 'si', 'stocklevel', 'receivables'].indexOf(p.id) >= 0;
     modal(p.title, [
       sensitive ? el('p', { class: 'alert-bar', text: '這是敏感區塊（庫存、客戶、SI 毛利），建議用「指定帳號」只開給需要的人。' }) : null,
       el('label', { class: 'ck', for: 'ap-on' }, [on, '啟用這個區塊']),

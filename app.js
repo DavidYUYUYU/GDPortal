@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v0.9.5
+/* GD 業務總入口 前端 v1.0.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -226,6 +226,8 @@
       else if (s.id === 'customer') body = customerBody();
       else if (s.id === 'samples') body = samplesBody();
       else if (s.id === 'repair') body = repairBody();
+      else if (s.id === 'worklog') body = worklogBody();
+      else if (s.id === 'receivables') body = arBody();
       else if (s.id === 'stocklevel') body = el('div', {}, [
         el('p', { class: 'muted small', text: '用業績表的月均銷量 × 交期算安全水位，跟今天的庫存表比對，列出低於水位、接近水位的型號。平日傍晚會自動通知。' }),
         el('a', { class: 'btn btn-primary', href: '#stocklevel', text: '開啟庫存水位' })
@@ -389,6 +391,26 @@
       el('div', { class: 'stats' }, facts),
       el('a', { class: 'btn btn-primary', href: '#samples', text: '開啟樣品借還' })
     ]);
+  }
+
+  const ymdNow = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  function worklogBody() {
+    const w = D.worklog || {}, t = ymdNow();
+    const mins = w.date === t ? (w.mins || 0) : 0, due = (w.follow || []).filter((d) => d <= t).length;
+    const facts = [el('div', { class: 'stat' }, [el('b', { text: (Math.round(mins / 6) / 10) + ' / ' + (w.hours || 8) + ' h' }), el('span', { class: 'muted small', text: '今天記了' })])];
+    if (due) facts.push(el('div', { class: 'stat bad' }, [el('b', { text: String(due) }), el('span', { class: 'small', text: '今天要跟進／逾期' })]));
+    if (w.expTodo) facts.push(el('div', { class: 'stat' }, [el('b', { text: String(w.expTodo) }), el('span', { class: 'muted small', text: '交際費未申請' })]));
+    return el('div', {}, [el('div', { class: 'stats' }, facts), el('a', { class: 'btn btn-primary', href: '#worklog', text: '開啟工作紀錄' })]);
+  }
+  function arBody() {
+    const a = D.receivables || {}, t = ymdNow();
+    const open = a.open || [];   // [到期日, 未收金額]
+    const late = open.filter((x) => x[0] && x[0] < t), soon = open.filter((x) => x[0] && x[0] >= t && x[0] <= (a.soonTo || t));
+    const amt = (L) => 'NT$ ' + Math.round(L.reduce((s, x) => s + x[1], 0)).toLocaleString('en-US');
+    const facts = [el('div', { class: 'stat' }, [el('b', { text: amt(open) }), el('span', { class: 'muted small', text: '未收 ' + open.length + ' 筆' })])];
+    if (late.length) facts.push(el('div', { class: 'stat bad' }, [el('b', { text: amt(late) }), el('span', { class: 'small', text: '逾期 ' + late.length + ' 筆' })]));
+    if (soon.length) facts.push(el('div', { class: 'stat hi' }, [el('b', { text: String(soon.length) }), el('span', { class: 'muted small', text: '近期到期' })]));
+    return el('div', {}, [el('div', { class: 'stats' }, facts), el('a', { class: 'btn btn-primary', href: '#receivables', text: '開啟應收與催款' })]);
   }
 
   function repairBody() {
@@ -730,7 +752,7 @@
   function route() {
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
-    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && D.me.role === '管理者' ? 'admin' : '';
+    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && D.me.role === '管理者' ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : '';
     $('home').hidden = !!view;
     $('view-samples').hidden = view !== 'samples';
     $('view-orders').hidden = view !== 'orders';
@@ -738,6 +760,12 @@
     $('view-stocklevel').hidden = view !== 'stocklevel';
     $('view-repair').hidden = view !== 'repair';
     $('view-admin').hidden = view !== 'admin';
+    $('view-worklog').hidden = view !== 'worklog';
+    $('view-receivables').hidden = view !== 'receivables';
+    if (view !== 'worklog' && window.GDWorklog) window.GDWorklog.close();
+    if (view === 'worklog') window.GDWorklog.open($('view-worklog'));
+    if (view !== 'receivables' && window.GDAR) window.GDAR.close();
+    if (view === 'receivables') window.GDAR.open($('view-receivables'));
     if (view !== 'admin' && window.GDAdmin) window.GDAdmin.close();
     if (view === 'admin') window.GDAdmin.open($('view-admin'));
     if (view !== 'repair' && window.GDRepair) window.GDRepair.close();
@@ -753,7 +781,34 @@
   }
   window.addEventListener('hashchange', route);
 
-  window.GDX = { api: api, el: el, toast: toast, norm: norm, rank: rank,
+  // 個人資料（工作紀錄、應收）：讀一次，之後改動 0.8 秒後自動存；兩台裝置同時改會提示重新載入
+  const stores = {};
+  function store(tool) {
+    if (stores[tool]) return stores[tool];
+    let ver = 0, timer = null, pending = null, busy = false, onStatus = () => {}, onConflict = () => {};
+    const s = {
+      async load() { const r = await api('store.get', { tool: tool }); ver = r.ver || 0; return r.data ? JSON.parse(r.data) : null; },
+      save(data, summary) { pending = { data: JSON.stringify(data), summary: summary || {} }; clearTimeout(timer); onStatus('儲存中…'); timer = setTimeout(s.flush, 800); },
+      async flush() {
+        if (!pending || busy) return;
+        busy = true; const p = pending; pending = null;
+        try {
+          const r = await api('store.set', { tool: tool, data: p.data, summary: p.summary, ver: ver });
+          if (r.conflict) { onStatus('另一台裝置改過了'); onConflict(); }
+          else { ver = r.ver; onStatus('已儲存 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })); }
+        } catch (e) { pending = pending || p; onStatus('儲存失敗：' + e.message + '（稍後自動重試）'); clearTimeout(timer); timer = setTimeout(s.flush, 15000); }
+        busy = false;
+        if (pending) s.flush();
+      },
+      dirty() { return !!pending || busy; },
+      status(fn) { onStatus = fn; }, conflict(fn) { onConflict = fn; }
+    };
+    stores[tool] = s;
+    return s;
+  }
+  window.addEventListener('beforeunload', (e) => { if (Object.keys(stores).some((k) => stores[k].dirty())) { Object.keys(stores).forEach((k) => stores[k].flush()); e.preventDefault(); e.returnValue = ''; } });
+
+  window.GDX = { api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
     loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; } };
 
   document.addEventListener('DOMContentLoaded', () => { bind(); initGsi(); });

@@ -271,3 +271,31 @@ a.logo:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
 .boss textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 .mailpv{white-space:pre-wrap;font:inherit;font-size:14px;background:var(--bg);border-radius:8px;padding:12px;margin:6px 0}
 .boss-pv{border-top:1px solid var(--soft);margin-top:12px;padding-top:12px}
+
+/* 工作紀錄、應收 */
+#view-worklog,#view-receivables{padding-bottom:48px}
+.cdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;flex:none;vertical-align:middle}
+.erow{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--soft)}
+.erow.late .er-main b{color:var(--red)}
+.erow.done{opacity:.6}
+.er-main{flex:1;min-width:0}
+.er-main>div{overflow-wrap:anywhere}
+.catbar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--bg);margin:6px 0 10px}
+.catbar span{display:block;height:100%}
+.hbar-t.stack{display:flex}
+.hbar-t.stack span{display:block;height:100%}
+.wl-ta{width:100%;font:inherit;font-size:14px;line-height:1.6;border:1px solid var(--line);border-radius:8px;padding:10px}
+.mini-in{width:auto;min-width:0;max-width:170px;min-height:40px;border:1px solid #D5D9E0;border-radius:10px;padding:6px 10px;font:inherit;font-size:15px;background:#fff}
+.duerow{border-bottom:1px solid var(--soft);padding:6px 0;gap:10px}
+.duerow>span:nth-child(2){flex:1;min-width:0}
+.catrow{display:flex;gap:8px;align-items:center;margin:6px 0}
+.catrow input[type=color]{width:44px;height:40px;padding:2px;border-radius:8px;flex:none}
+.catrow input:not([type=color]){flex:1;min-width:0}
+.undo-bar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:10px;padding:8px 8px 8px 16px;z-index:80;display:flex;align-items:center;gap:8px;font-size:14px}
+.undo-bar .copy{background:#fff;color:var(--ink)}
+.ar-tbl td,.ar-tbl th{text-align:left}
+.ar-tbl td.n,.ar-tbl th.n{text-align:right}
+.seg-mini{display:inline-flex;gap:4px}
+.catrow input:not([type=color]){min-height:40px;border:1px solid #D5D9E0;border-radius:10px;padding:6px 10px;font:inherit;font-size:15px}
+#ar-modal .ck{flex-wrap:wrap}
+#ar-modal textarea{min-height:200px}

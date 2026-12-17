@@ -240,5 +240,30 @@
     return s;
   }
 
-  window.GDSalesFile = { read: read };
+  /** 讀第一個工作表成二維陣列（應收匯入用）；有密碼要給密碼。也接受 CSV。 */
+  async function rows(file, pw) {
+    if (/\.csv$/i.test(file.name)) {
+      let t = await file.text(); t = t.replace(/^\uFEFF/, '');
+      const out = []; let row = [], cur = '', q = false;
+      for (let i = 0; i < t.length; i++) {
+        const c = t[i];
+        if (q) { if (c === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+        else if (c === '"') q = true;
+        else if (c === ',') { row.push(cur); cur = ''; }
+        else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cur); out.push(row); row = []; cur = ''; }
+        else cur += c;
+      }
+      if (cur || row.length) { row.push(cur); out.push(row); }
+      return out;
+    }
+    let buf = new Uint8Array(await file.arrayBuffer());
+    if (buf[0] === 0xD0 && buf[1] === 0xCF && buf[2] === 0x11 && buf[3] === 0xE0) {
+      if (!pw) { const e = new Error('這個檔案有密碼，請輸入密碼'); e.needPw = true; throw e; }
+      buf = await decrypt(buf, pw, () => {});
+    }
+    if (buf[0] !== 0x50 || buf[1] !== 0x4B) throw new Error('只支援 .xlsx 或 .csv（舊版 .xls 請另存成 .xlsx）');
+    return await sheetRows(buf, () => {});
+  }
+
+  window.GDSalesFile = { read: read, rows: rows };
 })();
