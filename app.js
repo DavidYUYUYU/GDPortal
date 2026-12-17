@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v1.0.0
+/* GD 業務總入口 前端 v1.1.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -314,20 +314,58 @@
     const eolMore = el('button', { class: 'card-link as-btn' });
     function drawEol() {
       eolList.textContent = '';
-      (eolAll ? D.eol : D.eol.slice(0, 5)).forEach((x) => eolList.appendChild(
-        row(x.model + ' → ' + (x.replace || '無直接替代'), x.lastOrder ? '最後訂貨 ' + x.lastOrder : (x.status || ''), x.lastOrder ? 'warn' : '')));
-      if (!D.eol.length) eolList.appendChild(el('p', { class: 'muted small', text: '目前沒有停產資料' }));
-      eolMore.hidden = D.eol.length <= 5;
-      eolMore.textContent = eolAll ? '收起' : '完整清單（' + D.eol.length + '）';
+      D.eol.slice(0, 5).forEach((x) => eolList.appendChild(
+        row(x.model + ' → ' + (x.replace || '無直接替代'), eolSub(x), x.lastOrder ? 'warn' : '')));
+      const n = D.eolCount || D.eol.length;
+      if (!n) eolList.appendChild(el('p', { class: 'muted small', text: '目前沒有停產資料' }));
+      eolMore.hidden = !n;
+      eolMore.textContent = '完整清單（' + n + '）';
     }
-    eolMore.addEventListener('click', () => { eolAll = !eolAll; drawEol(); });
+    eolMore.addEventListener('click', eolDialog);
     drawEol();
     grid.appendChild(el('article', { class: 'card' }, [
       el('h2', { text: '停產資訊' }),
-      el('p', { class: 'muted small', text: '停產型號 · 替代品 · 最後訂貨日' }),
+      el('p', { class: 'muted small', text: '依品牌整理 · 取代型號 · 停產日期' }),
       eolList, eolMore
     ]));
     return grid;
+  }
+
+  // 停產完整清單：品牌篩選＋搜尋
+  async function eolDialog() {
+    const old = $('eol-modal'); if (old) old.remove();
+    const close = () => { const m = $('eol-modal'); if (m) m.remove(); };
+    const listBox = el('div', { class: 'rows' }, [el('p', { class: 'muted small', text: '載入中…' })]);
+    const q = el('input', { type: 'search', class: 'sv-q', placeholder: '搜尋型號、產品線、說明', 'aria-label': '搜尋停產型號', maxlength: '60', autocomplete: 'off' });
+    const chips = el('div', { class: 'chips' });
+    const m = el('div', { id: 'eol-modal', class: 'drawer-bg', onclick: (e) => { if (e.target.id === 'eol-modal') close(); } }, [
+      el('div', { class: 'modal wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': '停產完整清單' }, [
+        el('div', { class: 'drawer-head' }, [el('h2', { text: '停產完整清單' }), el('button', { class: 'icon-btn', 'aria-label': '關閉', text: '✕', onclick: close })]),
+        chips, q, listBox])]);
+    document.body.appendChild(m);
+    let E;
+    try { E = await loadEol(); } catch (e) { listBox.textContent = '讀取失敗：' + e.message; return; }
+    let brand = '';
+    const draw = () => {
+      listBox.textContent = '';
+      let L = E.rows.filter((x) => !brand || x.brand === brand);
+      const toks = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean).map(norm).filter(Boolean);
+      if (toks.length) L = rank(L, toks, (x) => [[x.model, 2], [x.replace, 2], [x.line, 1], [x.desc, 1], [x.note, 1]], 300).map((r) => r.it);
+      if (!L.length) listBox.appendChild(el('p', { class: 'muted small', text: '沒有符合的型號' }));
+      L.slice(0, 300).forEach((x) => {
+        const r = row(x.model + ' → ' + (x.replace || '無直接替代'), eolSub(x), '');
+        if (x.desc || x.note) r.appendChild(el('span', { class: 'sub muted small', text: [x.desc, x.note].filter(Boolean).join('｜') }));
+        listBox.appendChild(r);
+      });
+      if (L.length > 300) listBox.appendChild(el('p', { class: 'muted small', text: '只顯示前 300 筆，請用搜尋縮小範圍' }));
+    };
+    const bs = Object.keys(E.brands).sort();
+    [''].concat(bs).forEach((b) => chips.appendChild(el('button', { class: 'chip' + (b === brand ? ' on' : ''), text: b ? b + '（' + E.brands[b] + '）' : '全部（' + E.rows.length + '）',
+      onclick: (e) => { brand = b; chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === e.target)); draw(); } })));
+    let tm;
+    q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(draw, 150); });
+    draw();
+    q.focus();
   }
 
   function toolsBody(tools) {
@@ -346,6 +384,15 @@
   }
 
   // 價格表：只放記憶體，不寫進瀏覽器儲存
+  // 停產完整清單：第一次搜尋或打開完整清單才載入（首頁只帶最近的，登入比較快）
+  let EOL = null, eolLoading = null;
+  function loadEol() {
+    if (EOL) return Promise.resolve(EOL);
+    if (!eolLoading) eolLoading = api('eol.list').then((d) => { EOL = d; return d; }).finally(() => { eolLoading = null; });
+    return eolLoading;
+  }
+  const eolSub = (x) => [x.brand, x.line, x.date ? x.date + ' 停產' : (x.lastOrder ? '最後訂貨 ' + x.lastOrder : x.status)].filter(Boolean).join(' · ');
+
   let P = null, priceLoading = null;
   function loadPrices() {
     if (P) return Promise.resolve(P);
@@ -541,7 +588,8 @@
     if (!tokens.length || !D) { box.hidden = true; return; }
 
     // [欄位, 權重]：型號、文件名稱比品牌、分類重要
-    const eol = rank(D.eol, tokens, (x) => [[x.model, 2], [x.replace, 2], [x.brand, 1], [x.note, 1]]);
+    if (!EOL && (D.eolCount || 0) > 0) loadEol().then(() => { if ($('q').value.trim()) search($('q').value); }).catch(() => {});
+    const eol = rank(EOL ? EOL.rows : D.eol, tokens, (x) => [[x.model, 2], [x.replace, 2], [x.line, 1], [x.desc, 1], [x.brand, 1], [x.note, 1]]);
     const docs = rank(D.docs, tokens, (d) => [[d.name, 2], [d.kw, 2], [d.brand, 1], [d.cat, 1]]);
     const tools = rank(D.tools, tokens, (t) => [[t.name, 2], [t.desc, 1]]);
     if (D.stock && D.stock.lazy) ensureStock();
@@ -570,8 +618,11 @@
       box.appendChild(el('p', { class: 'muted', text: '找不到符合的項目。可以試試只打型號的一部分，例如「GLXD」。' }));
     }
     if (eol.length) box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label', text: '停產資訊' })].concat(
-      eol.map((r) => resRow(r.it.model + ' → ' + (r.it.replace || '無直接替代'),
-        r.it.lastOrder ? '最後訂貨 ' + r.it.lastOrder : r.it.status, 'warn', '', raw, r.m.fuzzy)))));
+      eol.map((r) => {
+        const x = r.it, rw = resRow(x.model + ' → ' + (x.replace || '無直接替代'), eolSub(x), 'warn', '', raw, r.m.fuzzy);
+        if (x.desc || x.note) rw.appendChild(el('span', { class: 'sub muted small', text: [x.desc, x.note].filter(Boolean).join('｜') }));
+        return rw;
+      }))));
     if (docs.length) box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label', text: '技術文件' })].concat(
       docs.map((r) => resRow(r.it.name, [r.it.brand, r.it.type].filter(Boolean).join(' · '), '', safeUrl(r.it.url), raw, r.m.fuzzy)))));
     if (tools.length) box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label', text: '工具' })].concat(
