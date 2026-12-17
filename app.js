@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v0.2.0
+/* GD 業務總入口 前端 v0.3.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -118,6 +118,7 @@
     $('app').hidden = false;
     renderHeader();
     renderSections();
+    route();
   }
 
   function savePrefs() {
@@ -166,6 +167,7 @@
       else if (s.id === 'recent') body = recentBody();
       else if (s.id === 'inventory') body = inventoryBody();
       else if (s.id === 'customer') body = customerBody();
+      else if (s.id === 'samples') body = samplesBody();
       else {
         const tools = D.tools.filter((t) => t.section === s.id);
         if (!tools.length) return;            // 這個角色看不到任何工具，整個區塊不顯示
@@ -279,6 +281,23 @@
     ]);
   }
 
+  function samplesBody() {
+    const sm = D.samples || {};
+    if (sm.error) return el('p', { class: 'warn small', text: sm.error });
+    const facts = [
+      el('div', { class: 'stat' }, [el('b', { text: String(sm.mine || 0) }), el('span', { class: 'muted small', text: '我借用中／申請中' })])
+    ];
+    if (sm.myOverdue) facts.push(el('div', { class: 'stat bad' }, [el('b', { text: String(sm.myOverdue) }), el('span', { class: 'small', text: '我逾期未還' })]));
+    if (sm.isManager) {
+      facts.push(el('div', { class: 'stat' + (sm.pending ? ' hi' : '') }, [el('b', { text: String(sm.pending || 0) }), el('span', { class: 'muted small', text: '待我審核' })]));
+      facts.push(el('div', { class: 'stat' + (sm.overdue ? ' bad' : '') }, [el('b', { text: String(sm.overdue || 0) }), el('span', { class: 'muted small', text: '全部逾期' })]));
+    }
+    return el('div', {}, [
+      el('div', { class: 'stats' }, facts),
+      el('a', { class: 'btn btn-primary', href: '#samples', text: '開啟樣品借還' })
+    ]);
+  }
+
   function customerBody() {
     return el('p', { class: 'muted small', text: '在上方搜尋框打公司名稱、統編、聯絡人或電話（2 個字以上），會從 Ragic 查出客戶資料。只有被指定的帳號看得到這個區塊。' });
   }
@@ -349,11 +368,11 @@
     return { score: total, fuzzy: fuzzy };
   }
 
-  function rank(list, tokens, fieldsOf) {
+  function rank(list, tokens, fieldsOf, limit) {
     return list.map((it) => ({ it: it, m: matchItem(tokens, fieldsOf(it)) }))
       .filter((x) => x.m)
       .sort((a, b) => b.m.score - a.m.score)
-      .slice(0, 10);
+      .slice(0, limit || 10);
   }
 
   // 把原文中「照字面出現」的關鍵字標亮（用 DOM 節點，不用 innerHTML）
@@ -513,6 +532,19 @@
       if (tokenExp(token) - Date.now() < 5 * 60e3 && window.google && google.accounts) google.accounts.id.prompt();
     }, 60e3);
   }
+
+  /* ---------- 分頁切換（#samples 開樣品借還；手機返回鍵也能回首頁） ---------- */
+
+  function route() {
+    const onSamples = location.hash === '#samples' && D && D.sections.some((s) => s.id === 'samples');
+    $('home').hidden = !!onSamples;
+    $('view-samples').hidden = !onSamples;
+    if (onSamples) { window.GDSamples.open($('view-samples')); window.scrollTo(0, 0); }
+    else if (window.GDSamples) window.GDSamples.close();
+  }
+  window.addEventListener('hashchange', route);
+
+  window.GDX = { api: api, el: el, toast: toast, norm: norm, rank: rank };
 
   document.addEventListener('DOMContentLoaded', () => { bind(); initGsi(); });
 })();
