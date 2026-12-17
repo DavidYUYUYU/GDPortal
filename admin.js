@@ -5,6 +5,7 @@
   'use strict';
   const X = () => window.GDX;
   let box = null, A = null, tab = 'users', q = '';
+  const WD = ['', '週一', '週二', '週三', '週四', '週五', '週六', '週日'];
   const ROLE_CLS = { 管理者: 'info', PM: 'busy', 業務: 'ok', 檢視者: 'muted' };
   const ROLE_DESC = { 業務: '一般業務：訂貨申請、查價、樣品、維修', PM: '可以處理訂貨申請（改狀態）', 管理者: '全部權限，含帳號與權限管理', 檢視者: '只能看，不能送單或修改' };
 
@@ -38,13 +39,13 @@
     closeModal();
     box.textContent = '';
     box.appendChild(header());
-    const tabs = [['users', '帳號', A.users.filter((u) => u.on).length], ['perms', '區塊權限', 0]];
+    const tabs = [['users', '帳號', A.users.filter((u) => u.on).length], ['perms', '區塊權限', 0], ['notify', '通知與排程', 0]];
     box.appendChild(el('div', { class: 'seg sv-tabs', role: 'tablist' }, tabs.map((t) =>
       el('button', { class: tab === t[0] ? 'on' : '', role: 'tab', 'aria-selected': String(tab === t[0]), onclick: () => { tab = t[0]; render(); } },
         [t[1] + (t[2] ? '（' + t[2] + '）' : '')]))));
     const body = el('div', { class: 'panel sv-body' });
     box.appendChild(body);
-    if (tab === 'users') usersTab(body); else permsTab(body);
+    if (tab === 'users') usersTab(body); else if (tab === 'perms') permsTab(body); else notifyTab(body);
   }
 
   /* ---------- 帳號 ---------- */
@@ -171,6 +172,166 @@
     ], true);
   }
 
+  /* ---------- 通知與排程 ---------- */
+
+  function timeSel(j) {
+    const el = X().el;
+    const h = el('select', { 'aria-label': j.name + ' 幾點' }, Array.from({ length: 24 }, (_, i) => el('option', { value: String(i), text: String(i).padStart(2, '0') })));
+    h.value = String(j.h);
+    const m = el('select', { 'aria-label': j.name + ' 幾分' }, [0, 15, 30, 45].map((x) => el('option', { value: String(x), text: String(x).padStart(2, '0') })));
+    m.value = String(j.m);
+    const wd = j.type === 'weekly' ? el('select', { 'aria-label': j.name + ' 星期幾' }, [1, 2, 3, 4, 5, 6, 7].map((x) => el('option', { value: String(x), text: WD[x] }))) : null;
+    if (wd) wd.value = String(j.wd || 1);
+    const on = el('input', { type: 'checkbox', 'aria-label': j.name + ' 啟用' }); on.checked = j.on;
+    const node = el('div', { class: 'nrow sched' }, [
+      el('label', { class: 'ck' }, [on, '自動執行']),
+      wd ? wd : el('span', { class: 'small muted', text: '每天' }),
+      h, el('span', { text: '：' }), m,
+      j.on && !j.running ? el('span', { class: 'small warn', text: '（還沒啟動，按儲存就會建立）' }) : null
+    ]);
+    const sync = () => { [h, m, wd].forEach((x) => { if (x) x.disabled = !on.checked; }); };
+    on.addEventListener('change', sync); sync();
+    return { node: node, get: () => ({ fn: j.fn, on: on.checked, h: +h.value, m: +m.value, wd: wd ? +wd.value : 0 }) };
+  }
+
+  async function notifyTab(body) {
+    const el = X().el;
+    body.appendChild(el('p', { class: 'muted small', text: '載入中…' }));
+    let R;
+    try { R = await X().api('notify.rules'); } catch (e) { body.textContent = '讀取失敗：' + e.message; return; }
+    body.textContent = '';
+    body.appendChild(el('p', { class: 'muted small', text: '每種通知要不要跳 App、要不要寄 Email、通知誰、幾點檢查。取消「自動執行」＝那個時間不再檢查、也不會發。改完按最下面「儲存」。' }));
+    body.appendChild(el('p', { class: 'muted small', text: '時間是台灣時間；Google 會在設定時間前後 15 分鐘內執行。' }));
+    const jobs = R.jobs || [];
+    const sched = [];
+    const evs = R.events.map((e) => {
+      const app = el('input', { type: 'checkbox', 'aria-label': e.event + ' App 通知' }); app.checked = e.app;
+      const mail = el('input', { type: 'checkbox', 'aria-label': e.event + ' Email' }); mail.checked = e.email;
+      const tg = R.targets.map((t) => { const c = el('input', { type: 'checkbox', 'aria-label': e.event + ' 通知' + t }); c.checked = e.targets.indexOf(t) >= 0; return [t, c]; });
+      const extra = el('input', { maxlength: '600', placeholder: '額外收件人 Email，逗號分隔', 'aria-label': e.event + ' 額外收件人' }); extra.value = e.extra;
+      const job = jobs.find((j) => j.event === e.event);
+      const ts = job ? timeSel(job) : null;
+      if (ts) sched.push(ts);
+      body.appendChild(el('div', { class: 'nrule' }, [
+        el('div', { class: 'nrule-top' }, [el('b', { text: e.event }), el('span', { class: 'muted small', text: e.desc + (job && job.note ? '（' + job.note + '）' : '') })]),
+        ts ? ts.node : el('p', { class: 'muted small', text: '有人操作時馬上通知（不用設定時間）' }),
+        el('div', { class: 'nrow' }, [el('label', { class: 'ck' }, [app, 'App 通知']), el('label', { class: 'ck' }, [mail, 'Email'])]),
+        el('div', { class: 'nrow' }, [el('span', { class: 'small muted', text: '通知誰：' })].concat(tg.map((x) => el('label', { class: 'ck' }, [x[1], x[0]])))),
+        extra
+      ]));
+      return { event: e.event, app: app, mail: mail, tg: tg, extra: extra };
+    });
+    const others = jobs.filter((j) => !j.event);
+    if (others.length) {
+      body.appendChild(el('div', { class: 'label', text: '其他排程' }));
+      others.forEach((j) => {
+        const ts = timeSel(j); sched.push(ts);
+        body.appendChild(el('div', { class: 'nrule' }, [el('div', { class: 'nrule-top' }, [el('b', { text: j.name }), el('span', { class: 'muted small', text: j.note })]), ts.node]));
+      });
+    }
+    const msg = el('p', { class: 'small', role: 'status' });
+    const save = el('button', { class: 'btn btn-primary big', text: '儲存' });
+    save.addEventListener('click', async () => {
+      save.disabled = true; msg.textContent = '';
+      try {
+        await X().api('notify.saveRules', {
+          events: evs.map((x) => ({ event: x.event, app: x.app.checked, email: x.mail.checked, targets: x.tg.filter((t) => t[1].checked).map((t) => t[0]), extra: x.extra.value })),
+          jobs: sched.map((s) => s.get())
+        });
+        X().toast('通知與排程已儲存'); render();
+      } catch (e) { msg.textContent = e.message; save.disabled = false; }
+    });
+    body.appendChild(msg);
+    body.appendChild(save);
+    body.appendChild(el('p', { class: 'muted small', text: '品牌和訂貨 PM（「品牌PM」指的人）在「業務訂貨 → 通知設定」設定。系統通知信的主旨開頭、結尾在試算表「系統設定」可以改。' }));
+    mailSection(body);
+    bossSection(body);
+  }
+
+  async function mailSection(body) {
+    const el = X().el;
+    const wrap = el('div', { class: 'nrule boss' }, [el('div', { class: 'label', text: '系統通知信的寄件設定' })]);
+    body.appendChild(wrap);
+    let M;
+    try { M = await X().api('admin.mail'); } catch (e) { wrap.appendChild(el('p', { class: 'warn small', text: '讀取失敗：' + e.message })); return; }
+    const n = M.notify;
+    const from = inp('ml-from', n.from, { type: 'email', maxlength: '120', placeholder: '空白＝用你的 Google 帳號寄', autocapitalize: 'off' });
+    const reply = inp('ml-reply', n.replyTo, { type: 'email', maxlength: '120', placeholder: '空白＝回到寄件地址', autocapitalize: 'off' });
+    const name = inp('ml-name', n.name, { maxlength: '40' });
+    const msg = el('p', { class: 'small', role: 'status' });
+    const val = () => ({ notify: { from: from.value, replyTo: reply.value, name: name.value } });
+    const btn = (t, cls, fn) => el('button', { class: 'btn ' + cls, text: t, onclick: async (e) => { e.target.disabled = true; msg.textContent = ''; try { await fn(); } catch (err) { msg.textContent = err.message; } e.target.disabled = false; } });
+    [
+      el('p', { class: 'muted small', text: '急件、週報、庫存提醒、樣品、維修這些系統通知信用哪個地址寄。老闆週報另外在下面設定。' }),
+      el('div', { class: 'grid2' }, [field('寄件地址', from), field('回覆地址', reply), field('寄件人顯示名稱', name)]),
+      el('div', { class: 'mact' }, [
+        btn('寄測試信給我', 'btn-outline', async () => { await X().api('admin.mailSave', val()); const r = await X().api('admin.mailTest'); X().toast('已寄測試信到 ' + r.to); }),
+        btn('儲存', 'btn-primary', async () => { await X().api('admin.mailSave', val()); X().toast('寄件設定已儲存'); })
+      ]),
+      msg
+    ].forEach((x) => wrap.appendChild(x));
+  }
+
+  /* ---------- 老闆週報 ---------- */
+
+  async function bossSection(body) {
+    const el = X().el;
+    const wrap = el('div', { class: 'nrule boss' }, [el('div', { class: 'label', text: '老闆週報（例如寄給 Gary）' }), el('p', { class: 'muted small', text: '載入中…' })]);
+    body.appendChild(wrap);
+    let B;
+    try { B = await X().api('admin.boss'); } catch (e) { wrap.lastChild.textContent = '讀取失敗：' + e.message; return; }
+    wrap.removeChild(wrap.lastChild);
+    const c = B.cfg;
+    const on = el('input', { type: 'checkbox', id: 'bo-on' }); on.checked = c.on;
+    const to = inp('bo-to', c.to, { type: 'email', multiple: true, maxlength: '400', placeholder: 'gary@…（多個用逗號）', autocapitalize: 'off' });
+    const cc = inp('bo-cc', c.cc, { maxlength: '400', placeholder: '可空白，例如你自己', autocapitalize: 'off' });
+    const sender = inp('bo-sender', c.sender, { maxlength: '40' });
+    const from = inp('bo-from', c.from, { type: 'email', maxlength: '120', placeholder: '空白＝用你的 Google 帳號寄', autocapitalize: 'off' });
+    const reply = inp('bo-reply', c.replyTo, { type: 'email', maxlength: '120', placeholder: '例如公司信箱；空白＝回到寄件地址', autocapitalize: 'off' });
+    const lang = el('select', { id: 'bo-lang' }, [el('option', { value: 'en', text: 'English' }), el('option', { value: 'zh', text: '中文' })]); lang.value = c.lang;
+    const mode = el('select', { id: 'bo-mode' }, [el('option', { value: 'excel', text: '只附 Excel，不提平台' }), el('option', { value: 'link', text: 'Excel＋總入口連結' })]); mode.value = c.mode;
+    const days = el('select', { id: 'bo-days' }, [el('option', { value: '7', text: '最近 7 天' }), el('option', { value: '14', text: '最近 14 天' })]); days.value = String(c.days);
+    const pname = inp('bo-pname', c.portalName, { maxlength: '40' });
+    const purl = inp('bo-purl', c.portalUrl, { maxlength: '200', type: 'url' });
+    const ta = (id, v, rows) => { const n = el('textarea', { id: id, rows: String(rows || 6), maxlength: '3000' }); n.value = v; return n; };
+    const subj = { zh: inp('bo-sz', c.subject_zh, { maxlength: '150' }), en: inp('bo-se', c.subject_en, { maxlength: '150' }) };
+    const bodyT = { zh: ta('bo-bz', c.body_zh, 8), en: ta('bo-be', c.body_en, 8) };
+    const linkT = { zh: ta('bo-lz', c.link_zh, 2), en: ta('bo-le', c.link_en, 2) };
+    const zhBox = el('div', {}, [field('主旨（中文）', subj.zh), field('內文（中文）', bodyT.zh), field('連結那一段（中文，只有「Excel＋連結」才會出現）', linkT.zh)]);
+    const enBox = el('div', {}, [field('Subject (English)', subj.en), field('Body (English)', bodyT.en), field('Link paragraph (English, only when "Excel + link")', linkT.en)]);
+    const linkBox = el('div', { class: 'grid2' }, [field('系統名稱（信裡怎麼稱呼總入口）', pname), field('連結網址', purl)]);
+    const sync = () => { zhBox.hidden = lang.value !== 'zh'; enBox.hidden = lang.value !== 'en'; linkBox.hidden = mode.value !== 'link'; };
+    lang.addEventListener('change', sync); mode.addEventListener('change', sync); sync();
+    const val = () => ({ on: on.checked, to: to.value, cc: cc.value, sender: sender.value, from: from.value, replyTo: reply.value, lang: lang.value, mode: mode.value, days: +days.value,
+      portalName: pname.value, portalUrl: purl.value, subject_zh: subj.zh.value, subject_en: subj.en.value,
+      body_zh: bodyT.zh.value, body_en: bodyT.en.value, link_zh: linkT.zh.value, link_en: linkT.en.value });
+    const pv = el('div', { class: 'boss-pv' });
+    const showPv = (p) => {
+      pv.textContent = '';
+      pv.appendChild(el('div', { class: 'small muted', text: '預覽（用目前資料：' + p.count + ' 張、' + p.qty + ' 台）' }));
+      pv.appendChild(el('div', { class: 'small' }, [el('b', { text: '主旨：' }), p.subject]));
+      pv.appendChild(el('pre', { class: 'mailpv', text: p.body }));
+      pv.appendChild(el('div', { class: 'small muted', text: '附件：' + p.fname + '｜' + p.sheets.join('、') }));
+    };
+    showPv(B.preview);
+    const msg = el('p', { class: 'small', role: 'status' });
+    const btn = (t, cls, fn) => el('button', { class: 'btn ' + cls, text: t, onclick: async (e) => { e.target.disabled = true; msg.textContent = ''; try { await fn(); } catch (err) { msg.textContent = err.message; } e.target.disabled = false; } });
+    [
+      el('p', { class: 'muted small', text: '從你設定的寄件地址寄出，不加系統通知的開頭結尾，看起來就是你寄的信。時間在上面「其他排程 → 老闆週報」設定。可用代碼：{period}/{期間}、{count}/{張數}、{qty}/{數量}、{people}/{業務數}、{link}/{連結段}、{portal}/{系統名稱}、{url}/{連結}。' }),
+      el('label', { class: 'ck', for: 'bo-on' }, [on, '啟用老闆週報']),
+      el('div', { class: 'grid2' }, [field('收件人', to), field('副本（CC）', cc), field('寄件地址', from), field('回覆地址（對方按回覆寄到哪）', reply),
+        field('寄件人顯示名稱', sender), field('語言', lang), field('內容', mode), field('期間', days)]),
+      el('p', { class: 'muted small', text: '寄件地址要用公司信箱，要先在你的 Gmail 設定「以這個地址寄送郵件」（見部署說明）；沒設定好的話，Gmail 會改用你的 Google 帳號寄出。按「寄測試信給我」就能確認。' }),
+      linkBox, zhBox, enBox,
+      el('div', { class: 'mact' }, [
+        btn('預覽', 'btn-outline', async () => { showPv(await X().api('admin.bossPreview', val())); }),
+        btn('寄測試信給我', 'btn-outline', async () => { await X().api('admin.bossSave', val()); const r = await X().api('admin.bossTest'); X().toast('已寄測試信到 ' + r.to); }),
+        btn('儲存', 'btn-primary', async () => { const r = await X().api('admin.bossSave', val()); showPv(r.preview); X().toast('老闆週報設定已儲存'); })
+      ]),
+      msg, pv
+    ].forEach((n) => wrap.appendChild(n));
+  }
+
   /* ---------- 對話框 ---------- */
 
   function modal(title, kids, wide) {
@@ -189,7 +350,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
   window.GDAdmin = {
-    open(container) { box = container; load(); },
+    open(container) { box = container; if (/^#admin\/notify/.test(location.hash)) tab = 'notify'; load(); },
     close() { closeModal(); }
   };
 })();

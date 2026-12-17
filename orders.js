@@ -70,8 +70,10 @@
     let R;
     try { R = await X().api('notify.rules'); } catch (e) { body.textContent = '讀取失敗：' + e.message; return; }
     body.textContent = '';
-    body.appendChild(el('p', { class: 'muted small', text: '決定每種事件要不要在 App 跳通知、要不要寄 Email、通知誰。改完按最下面「儲存」。' }));
-    const evs = R.events.map((e) => {
+    body.appendChild(el('p', { class: 'muted small', text: '各種通知要不要寄 Email、通知誰、幾點檢查，統一在「帳號與權限 → 通知與排程」設定。' }));
+    body.appendChild(el('a', { class: 'btn btn-outline', href: '#admin/notify', text: '前往通知與排程' }));
+    const evs = [];
+    if (false) R.events.map((e) => {
       const app = el('input', { type: 'checkbox', 'aria-label': e.event + ' App 通知' }); app.checked = e.app;
       const mail = el('input', { type: 'checkbox', 'aria-label': e.event + ' Email' }); mail.checked = e.email;
       const tg = R.targets.map((t) => { const c = el('input', { type: 'checkbox', 'aria-label': e.event + ' 通知' + t }); c.checked = e.targets.indexOf(t) >= 0; return [t, c]; });
@@ -105,7 +107,6 @@
       save.disabled = true; msg.textContent = '';
       try {
         await X().api('notify.saveRules', {
-          events: evs.map((x) => ({ event: x.event, app: x.app.checked, email: x.mail.checked, targets: x.tg.filter((t) => t[1].checked).map((t) => t[0]), extra: x.extra.value })),
           brands: brands.map((b) => ({ brand: b.name.value.trim(), pm: b.pm.value, on: b.on.checked })).filter((b) => b.brand)
         });
         X().toast('通知設定已儲存'); I = null; load(true);
