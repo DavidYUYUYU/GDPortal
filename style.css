@@ -196,3 +196,29 @@ mark{background:#FEF3C7;color:inherit;border-radius:3px;padding:0 1px}
 .sv-bar select,.sv-bar input{min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 8px;font:inherit;font-size:14px}
 .sv-bar .sl{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 .sv-bar span{flex:0 0 auto}
+
+/* 通知 */
+.bell{position:relative}
+.badge{position:absolute;top:4px;right:4px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.nitem{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--soft);padding:12px 4px}
+.nitem.unread{background:#F5F8FF;box-shadow:inset 3px 0 0 #1D4ED8}
+.nitem-top{display:flex;justify-content:space-between;gap:8px}
+.nrule{border-top:1px solid var(--soft);padding:12px 0;display:flex;flex-direction:column;gap:8px}
+.nrule-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.nrow{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.ck{display:inline-flex;align-items:center;gap:6px;min-height:36px;font-size:14px;white-space:nowrap}
+.ck input{width:20px;height:20px;accent-color:var(--ink)}
+.nrule>input,.brow input:not([type]){min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:inherit;font-size:15px}
+.brow{display:grid;grid-template-columns:120px 1fr auto;gap:8px;align-items:center;margin-bottom:8px}
+@media (max-width:640px){.brow{grid-template-columns:1fr auto}.brow input:nth-child(2){grid-column:1 / -1;grid-row:2}}
+
+.skeleton{padding:28px 24px}
+
+/* 查價 */
+.pcard{border-top:1px solid var(--soft);padding:14px 0;display:flex;flex-direction:column;gap:8px}
+.pcard-top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.pcard-top b{font-size:17px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.pcell{background:var(--bg);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column}
+.pcell b{font-size:16px}
+.pcell.si{background:#DBE4FF}

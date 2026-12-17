@@ -1,4 +1,4 @@
-/* GD 業務總入口 — 業務訂貨頁面 v0.4.0
+/* GD 業務總入口 — 業務訂貨頁面 v0.5.0
  * 用 app.js 的 window.GDX。所有文字用 textContent。
  */
 (function () {
@@ -50,6 +50,7 @@
     if (!I.isViewer && I.brands.length) tabs.push(['new', '新增申請', 0]);
     tabs.push(['mine', '我的申請', openMine]);
     if (I.canManage || I.isViewer) tabs.push(['manage', I.isViewer ? '全部申請' : '管理', toHandle]);
+    if (I.isAdmin) tabs.push(['notify', '通知設定', 0]);
     box.appendChild(el('div', { class: 'seg sv-tabs', role: 'tablist' }, tabs.map((t) =>
       el('button', { class: tab === t[0] ? 'on' : '', role: 'tab', 'aria-selected': String(tab === t[0]), onclick: () => { tab = t[0]; render(); } },
         [t[1] + (t[2] ? '（' + t[2] + '）' : '')]))));
@@ -58,6 +59,60 @@
     if (tab === 'new') newTab(body);
     if (tab === 'mine') listOrders(body, mine, 'mine');
     if (tab === 'manage') manageTab(body);
+    if (tab === 'notify' && I.isAdmin) notifyTab(body);
+  }
+
+  /* ---------- 通知設定（只有管理者；後端也會檢查） ---------- */
+
+  async function notifyTab(body) {
+    const el = X().el;
+    body.appendChild(el('p', { class: 'muted small', text: '載入中…' }));
+    let R;
+    try { R = await X().api('notify.rules'); } catch (e) { body.textContent = '讀取失敗：' + e.message; return; }
+    body.textContent = '';
+    body.appendChild(el('p', { class: 'muted small', text: '決定每種事件要不要在 App 跳通知、要不要寄 Email、通知誰。改完按最下面「儲存」。' }));
+    const evs = R.events.map((e) => {
+      const app = el('input', { type: 'checkbox', 'aria-label': e.event + ' App 通知' }); app.checked = e.app;
+      const mail = el('input', { type: 'checkbox', 'aria-label': e.event + ' Email' }); mail.checked = e.email;
+      const tg = R.targets.map((t) => { const c = el('input', { type: 'checkbox', 'aria-label': e.event + ' 通知' + t }); c.checked = e.targets.indexOf(t) >= 0; return [t, c]; });
+      const extra = el('input', { value: e.extra, maxlength: '600', placeholder: '額外收件人 Email，逗號分隔', 'aria-label': e.event + ' 額外收件人' });
+      body.appendChild(el('div', { class: 'nrule' }, [
+        el('div', { class: 'nrule-top' }, [el('b', { text: e.event }), el('span', { class: 'muted small', text: e.desc })]),
+        el('div', { class: 'nrow' }, [el('label', { class: 'ck' }, [app, 'App 通知']), el('label', { class: 'ck' }, [mail, 'Email'])]),
+        el('div', { class: 'nrow' }, [el('span', { class: 'small muted', text: '通知誰：' })].concat(tg.map((x) => el('label', { class: 'ck' }, [x[1], x[0]])))),
+        extra
+      ]));
+      return { event: e.event, app: app, mail: mail, tg: tg, extra: extra };
+    });
+
+    body.appendChild(el('div', { class: 'label', text: '品牌與訂貨 PM（「品牌PM」指的就是這裡的人）' }));
+    const brands = R.brands.map((b) => brandRow(b));
+    const holder = el('div', {}, brands.map((b) => b.node));
+    body.appendChild(holder);
+    body.appendChild(el('button', { class: 'btn btn-outline', text: '＋ 新增品牌', onclick: () => { const b = brandRow({ brand: '', pm: '', on: true }); brands.push(b); holder.appendChild(b.node); } }));
+
+    function brandRow(b) {
+      const name = el('input', { value: b.brand, maxlength: '30', placeholder: '品牌', 'aria-label': '品牌名稱' });
+      if (b.brand) name.readOnly = true;
+      const pm = el('input', { value: b.pm, maxlength: '300', placeholder: '訂貨 PM Email，逗號分隔', 'aria-label': (b.brand || '新品牌') + ' 訂貨 PM' });
+      const on = el('input', { type: 'checkbox', 'aria-label': (b.brand || '新品牌') + ' 啟用' }); on.checked = b.on;
+      return { node: el('div', { class: 'brow' }, [name, pm, el('label', { class: 'ck' }, [on, '啟用'])]), name: name, pm: pm, on: on };
+    }
+
+    const msg = el('p', { class: 'small', role: 'status' });
+    const save = el('button', { class: 'btn btn-primary big', text: '儲存' });
+    save.addEventListener('click', async () => {
+      save.disabled = true; msg.textContent = '';
+      try {
+        await X().api('notify.saveRules', {
+          events: evs.map((x) => ({ event: x.event, app: x.app.checked, email: x.mail.checked, targets: x.tg.filter((t) => t[1].checked).map((t) => t[0]), extra: x.extra.value })),
+          brands: brands.map((b) => ({ brand: b.name.value.trim(), pm: b.pm.value, on: b.on.checked })).filter((b) => b.brand)
+        });
+        X().toast('通知設定已儲存'); I = null; load(true);
+      } catch (e) { msg.textContent = e.message; save.disabled = false; }
+    });
+    body.appendChild(msg);
+    body.appendChild(save);
   }
 
   /* ---------- 新增申請 ---------- */
@@ -175,7 +230,7 @@
     if (cb) { cb.checked = !!picked[o.id]; cb.addEventListener('change', () => { if (cb.checked) picked[o.id] = true; else delete picked[o.id]; bulkBar(); }); }
     const act = [];
     if (o.late && mode === 'mine') act.push(el('a', { class: 'copy line', href: lineLink(o), target: '_blank', rel: 'noopener noreferrer', text: 'LINE 追蹤' }));
-    if (o.mine && o.status === '已登記') act.push(el('button', { class: 'copy', text: '取消申請', onclick: () => cancel(o) }));
+    if (mode === 'mine' && o.mine && o.status === '已登記') act.push(el('button', { class: 'copy', text: '取消申請', onclick: () => cancel(o) }));
     if (mode === 'manage' && o.canEdit && o.status !== '已取消' && o.status !== '已到貨') act.push(el('button', { class: 'copy', text: '取消此單', onclick: () => cancel(o) }));
     return el('div', { class: 'ocard' + (o.late ? ' late' : '') + (o.urgent && o.status === '已登記' ? ' urg' : '') }, [
       el('div', { class: 'ocard-top' }, [

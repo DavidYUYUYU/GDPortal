@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v0.4.0
+/* GD 業務總入口 前端 v0.6.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -78,8 +78,9 @@
   }
 
   function logout(msg) {
-    token = null; D = null;
+    token = null; D = null; stockLoading = null; P = null;
     sessionStorage.removeItem(TOK_KEY);
+    try { localStorage.removeItem(SNAP_KEY); } catch (e) {}
     $('sections').textContent = ''; $('search-results').textContent = '';
     if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
     showLogin(msg);
@@ -104,21 +105,64 @@
     return json.data;
   }
 
-  async function load() {
-    $('login').hidden = true;
+  /* 首頁快照：上次的首頁先顯示，背景再換成最新資料。
+   * 只存不敏感的內容（區塊、工具、文件名稱、數字），不存庫存／客戶／價格；登出就刪除。 */
+  const SNAP_KEY = 'gd_portal_snap';
+  function tokenEmail(t) {
+    try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).email || ''; } catch (e) { return ''; }
+  }
+  function saveSnap(d) {
     try {
-      D = await api('bootstrap');
-    } catch (e) {
-      if ($('login').hidden) showLogin(e.message === 'expired' ? '' : '無法載入：' + e.message);
-      return;
-    }
+      const copy = Object.assign({}, d, { stock: d.stock ? { lazy: true } : null, timing: null, canCustomer: false });
+      localStorage.setItem(SNAP_KEY, JSON.stringify({ email: tokenEmail(token), at: Date.now(), d: copy }));
+    } catch (e) { /* 存不了就算了 */ }
+  }
+  function readSnap() {
+    try {
+      const x = JSON.parse(localStorage.getItem(SNAP_KEY) || 'null');
+      if (!x || !x.email || x.email !== tokenEmail(token) || Date.now() - x.at > 7 * 864e5) return null;
+      return x.d;
+    } catch (e) { return null; }
+  }
+  function applyD(d, doRoute) {
+    D = d;
     if (D.prefs) prefs = Object.assign(prefs, D.prefs);
     if (prefs.openMode === 'expand') prefs.collapsed = {};
     if (prefs.openMode === 'collapse') { prefs.collapsed = {}; D.sections.forEach((s) => { prefs.collapsed[s.id] = true; }); }
     $('app').hidden = false;
     renderHeader();
     renderSections();
-    route();
+    if (doRoute !== false) route();
+    setBell(D.unread || 0);
+  }
+
+  async function load() {
+    $('login').hidden = true;
+    const snap = readSnap();
+    if (snap) {
+      applyD(snap);
+      $('hello-sub').textContent += '　·　更新中…';
+    } else {
+      // 沒有快照：先把畫面框架顯示出來，不要對著空白畫面等
+      $('app').hidden = false;
+      $('hello-title').textContent = '載入中…';
+      $('hello-sub').textContent = '正在準備你的首頁';
+      if (!$('sections').childElementCount) $('sections').appendChild(el('div', { class: 'panel skeleton' }, [el('p', { class: 'muted', text: '讀取資料中，第一次登入會比較久…' })]));
+    }
+    let fresh;
+    try {
+      fresh = await api('bootstrap');
+    } catch (e) {
+      if (!snap) $('sections').textContent = '';
+      if ($('login').hidden && !snap) showLogin(e.message === 'expired' ? '' : '無法載入：' + e.message);
+      else if (snap) toast('暫時連不上，顯示的是上次的資料');
+      return;
+    }
+    // 庫存如果已經讀過就保留，不用重讀
+    if (D && D.stock && !D.stock.lazy && fresh.stock && fresh.stock.lazy) fresh.stock = D.stock;
+    // 已經在訂貨或樣品頁就不要重新載入那一頁
+    applyD(fresh, !snap || !location.hash.replace('#', ''));
+    saveSnap(fresh);
   }
 
   function savePrefs() {
@@ -145,7 +189,7 @@
     $('me-avatar').textContent = (D.me.name || '?').slice(0, 2).toUpperCase();
     $('btn-order').hidden = !D.sections.some((s) => s.id === 'core');
     $('btn-order').href = '#orders/new';
-    $('ver').textContent = D.version ? '版本 ' + D.version : '';
+    $('ver').textContent = D.version ? '版本 ' + D.version + (D.timing ? '｜載入耗時 ' + Object.keys(D.timing).map((k) => k + ' ' + D.timing[k] + 'ms').join('、') : '') : '';
     $('foot').textContent = '隱藏的區塊可以在右上角「版面設定」打開';
   }
 
@@ -167,6 +211,10 @@
       else if (s.id === 'inventory') body = inventoryBody();
       else if (s.id === 'customer') body = customerBody();
       else if (s.id === 'samples') body = samplesBody();
+      else if (s.id === 'prices') body = el('div', {}, [
+        el('p', { class: 'muted small', text: '打型號就看到建議售價、經銷價、量價' + (D.canSI ? '，以及你的 SI 分層價' : '') + '。上方搜尋框也會一起顯示價格。' }),
+        el('a', { class: 'btn btn-primary', href: '#prices', text: '開啟查價' })
+      ]);
       else {
         const tools = D.tools.filter((t) => t.section === s.id);
         if (!tools.length) return;            // 這個角色看不到任何工具，整個區塊不顯示
@@ -276,8 +324,28 @@
       el('div', { class: 'row recent' }, [el('span', { class: 'muted', text: r.date }), el('b', { text: r.kind }), el('span', { text: r.text })])));
   }
 
+  // 價格表：只放記憶體，不寫進瀏覽器儲存
+  let P = null, priceLoading = null;
+  function loadPrices() {
+    if (P) return Promise.resolve(P);
+    if (!priceLoading) priceLoading = api('price.list').then((d) => { P = d; return d; }).finally(() => { priceLoading = null; });
+    return priceLoading;
+  }
+
+  let stockLoading = null;
+  function ensureStock() {
+    if (!D.stock || !D.stock.lazy) return Promise.resolve();
+    if (!stockLoading) {
+      stockLoading = api('stock.get').then((st) => { D.stock = st || { error: '沒有庫存資料' }; })
+        .catch((e) => { D.stock = { error: '庫存檔讀取失敗：' + e.message }; })
+        .then(() => { renderSections(); const q = $('q').value; if (q.trim()) search(q); });
+    }
+    return stockLoading;
+  }
+
   function inventoryBody() {
     const st = D.stock || {};
+    if (st.lazy) { ensureStock(); return el('p', { class: 'muted small', text: '讀取今天的 STK 庫存中…' }); }
     if (st.error) return el('p', { class: 'warn small', text: st.error });
     const low = (st.rows || []).filter((r) => r.qty < 10).length;
     return el('div', { class: 'info' }, [
@@ -420,9 +488,19 @@
     const eol = rank(D.eol, tokens, (x) => [[x.model, 2], [x.replace, 2], [x.brand, 1], [x.note, 1]]);
     const docs = rank(D.docs, tokens, (d) => [[d.name, 2], [d.kw, 2], [d.brand, 1], [d.cat, 1]]);
     const tools = rank(D.tools, tokens, (t) => [[t.name, 2], [t.desc, 1]]);
+    if (D.stock && D.stock.lazy) ensureStock();
+    const hasPrice = D.sections.some((s) => s.id === 'prices');
+    if (hasPrice && !P) loadPrices().then(() => { if ($('q').value.trim()) search($('q').value); }).catch(() => {});
+    const prices = P ? rank(P.items, tokens, (it) => [[it.model, 2], [it.name, 1]], 6) : [];
     const stock = D.stock && D.stock.rows ? rank(D.stock.rows, tokens, (r) => [[r.spec, 2], [r.code, 2], [r.name, 1]]) : [];
 
     box.appendChild(el('h2', { class: 'res-title', text: '搜尋「' + q.trim() + '」' }));
+    if (prices.length) {
+      const m = (n) => (n === null || n === undefined ? '—' : Math.round(n).toLocaleString('en-US'));
+      box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label', text: '價格' })].concat(
+        prices.map((r) => resRow(r.it.model + (r.it.name ? '　' + r.it.name : ''),
+          '建議 ' + m(r.it.msrp) + '｜經銷 ' + m(r.it.dealer) + (P.canSI && r.it.si ? '｜SI ' + m(r.it.si) : ''), '', '', raw, r.m.fuzzy)))));
+    }
     if (stock.length) box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label', text: '庫存（' + D.stock.date + '）' })].concat(
       stock.map((r) => {
         const x = r.it;
@@ -430,7 +508,7 @@
         if (x.wh) row.appendChild(el('span', { class: 'sub muted small', text: x.code + (x.wh ? '｜' + x.wh : '') }));
         return row;
       }))));
-    if (!docs.length && !eol.length && !tools.length && !stock.length && !D.canCustomer) {
+    if (!docs.length && !eol.length && !tools.length && !stock.length && !prices.length && !D.canCustomer && !(hasPrice && !P)) {
       box.appendChild(el('p', { class: 'muted', text: '找不到符合的項目。可以試試只打型號的一部分，例如「GLXD」。' }));
     }
     if (eol.length) box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label', text: '停產資訊' })].concat(
@@ -514,6 +592,13 @@
 
   function bind() {
     $('btn-settings').addEventListener('click', () => { renderSettings(); $('drawer').hidden = false; });
+    $('btn-bell').addEventListener('click', () => { $('noti').hidden = false; drawNotices(); pollNotices(true); });
+    $('noti-close').addEventListener('click', () => { $('noti').hidden = true; });
+    $('noti').addEventListener('click', (e) => { if (e.target === $('noti')) $('noti').hidden = true; });
+    $('noti-all').addEventListener('click', async () => {
+      notices.forEach((x) => { x.read = true; }); setBell(0); drawNotices();
+      try { await api('notify.read', { all: true }); } catch (e) { toast('沒有成功，稍後再試'); }
+    });
     $('btn-close').addEventListener('click', () => { $('drawer').hidden = true; });
     $('drawer').addEventListener('click', (e) => { if (e.target === $('drawer')) $('drawer').hidden = true; });
     $('btn-logout').addEventListener('click', () => logout('已登出'));
@@ -539,15 +624,52 @@
     }, 60e3);
   }
 
+  /* ---------- 通知（鈴鐺）：畫面開著時每 3 分鐘檢查一次 ---------- */
+
+  let notices = [];
+  function setBell(n) {
+    const b = $('bell-n');
+    b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n);
+    $('btn-bell').setAttribute('aria-label', n ? '通知，' + n + ' 則未讀' : '通知');
+  }
+  async function pollNotices(show) {
+    if (!token || !D) return;
+    try {
+      const before = notices.filter((x) => !x.read).length;
+      notices = await api('notify.list');
+      const n = notices.filter((x) => !x.read).length;
+      setBell(n);
+      if (!show && n > before && notices[0] && !notices[0].read) toast('🔔 ' + notices[0].title);
+      if (show) drawNotices();
+    } catch (e) { /* 網路不穩時下次再試 */ }
+  }
+  function drawNotices() {
+    const box = $('noti-list');
+    box.textContent = '';
+    if (!notices.length) { box.appendChild(el('p', { class: 'muted small', text: '目前沒有通知' })); return; }
+    notices.forEach((x) => box.appendChild(el('button', { class: 'nitem' + (x.read ? '' : ' unread'), onclick: async () => {
+      if (!x.read) { x.read = true; setBell(notices.filter((y) => !y.read).length); api('notify.read', { ids: [x.id] }).catch(() => {}); }
+      $('noti').hidden = true;
+      if (x.link) location.hash = '#' + x.link;
+    } }, [
+      el('span', { class: 'nitem-top' }, [el('b', { text: x.title }), el('span', { class: 'muted small', text: x.at })]),
+      el('span', { class: 'muted small', text: x.body })
+    ])));
+  }
+  setInterval(() => { if (document.visibilityState === 'visible') pollNotices(false); }, 180e3);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollNotices(false); });
+
   /* ---------- 分頁切換（#samples 開樣品借還；手機返回鍵也能回首頁） ---------- */
 
   function route() {
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
-    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : '';
+    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : '';
     $('home').hidden = !!view;
     $('view-samples').hidden = view !== 'samples';
     $('view-orders').hidden = view !== 'orders';
+    $('view-prices').hidden = view !== 'prices';
+    if (view === 'prices') window.GDPrices.open($('view-prices'));
     if (view !== 'samples' && window.GDSamples) window.GDSamples.close();
     if (view !== 'orders' && window.GDOrders) window.GDOrders.close();
     if (view === 'samples') window.GDSamples.open($('view-samples'));
@@ -556,7 +678,8 @@
   }
   window.addEventListener('hashchange', route);
 
-  window.GDX = { api: api, el: el, toast: toast, norm: norm, rank: rank };
+  window.GDX = { api: api, el: el, toast: toast, norm: norm, rank: rank,
+    loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; } };
 
   document.addEventListener('DOMContentLoaded', () => { bind(); initGsi(); });
 })();
