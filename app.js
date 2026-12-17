@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v0.8.1
+/* GD 業務總入口 前端 v0.9.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -742,6 +742,7 @@
     if (view === 'admin') window.GDAdmin.open($('view-admin'));
     if (view !== 'repair' && window.GDRepair) window.GDRepair.close();
     if (view === 'repair') window.GDRepair.open($('view-repair'));
+    if (view !== 'stocklevel' && window.GDStockLevel) window.GDStockLevel.close();
     if (view === 'stocklevel') window.GDStockLevel.open($('view-stocklevel'));
     if (view === 'prices') window.GDPrices.open($('view-prices'));
     if (view !== 'samples' && window.GDSamples) window.GDSamples.close();

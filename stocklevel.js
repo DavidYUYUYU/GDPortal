@@ -17,6 +17,14 @@
       box.textContent = ''; box.appendChild(header());
       box.appendChild(el('p', { class: 'warn', text: '讀取失敗：' + e.message })); return;
     }
+    if (R.error) {
+      box.textContent = ''; box.appendChild(header());
+      box.appendChild(el('div', { class: 'panel sv-body' }, [
+        el('p', { class: 'warn', text: R.error }),
+        R.canUpload ? el('button', { class: 'btn btn-primary', text: '上傳業績表', onclick: uploadForm }) : null
+      ]));
+      return;
+    }
     render();
   }
 
@@ -37,6 +45,7 @@
     box.appendChild(body);
     const cnt = {}; R.rows.forEach((r) => { cnt[r.status] = (cnt[r.status] || 0) + 1; });
 
+    if (R.canUpload) body.appendChild(el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline', text: '⬆ 上傳業績表', onclick: uploadForm })]));
     body.appendChild(el('p', { class: 'muted small', text: '業績表：' + R.salesFile + '｜庫存表 ' + (R.stkStamp || R.stkDate) + '｜' + R.year + ' 年已過 ' + R.months + ' 個月｜預設交期 ' + R.defMonths + ' 個月' + (R.buffer ? '＋緩衝 ' + R.buffer : '') }));
     if (!R.stkToday) body.appendChild(el('p', { class: 'alert-bar', role: 'alert', text: '⚠ 庫存表還停在 ' + (R.stkStamp || R.stkDate) + '，應該要有 ' + R.stkExpected + ' 的，水位計算可能不準' }));
     body.appendChild(el('div', { class: 'stats' }, [
@@ -102,5 +111,67 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
 
-  window.GDStockLevel = { open: open, close() {} };
+  /* ---------- 上傳業績表：在這台電腦解密、彙總，只送型號×年×類別×數量 ---------- */
+
+  function uploadForm() {
+    const el = X().el;
+    const fileIn = el('input', { type: 'file', id: 'su-file', accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const pw = el('input', { type: 'password', id: 'su-pw', autocomplete: 'off', maxlength: '100', placeholder: '沒有密碼就空白' });
+    const status = el('p', { class: 'muted small', role: 'status', text: '' });
+    const preview = el('div', {});
+    const go = el('button', { class: 'btn btn-primary', text: '讀取' });
+    let got = null, fname = '';
+    go.addEventListener('click', async () => {
+      const f = fileIn.files && fileIn.files[0];
+      if (!f) { X().toast('請先選檔案'); return; }
+      go.disabled = true; preview.textContent = ''; got = null;
+      status.className = 'muted small'; status.textContent = '讀取中…';
+      try {
+        got = await window.GDSalesFile.read(f, pw.value, (t) => { status.textContent = t; });
+        fname = f.name;
+        pw.value = '';   // 用完就清掉，不留在畫面上
+        status.textContent = '讀取完成，請確認下面的欄位對不對，再按「確認上傳」。';
+        const yrs = Object.keys(got.years).sort().reverse().slice(0, 3);
+        preview.appendChild(el('div', { class: 'label', text: '抓到的欄位' }));
+        preview.appendChild(el('p', { class: 'small', text: Object.keys(got.map).filter((k) => got.map[k]).map((k) => k + ' ← ' + got.map[k]).join('｜') }));
+        preview.appendChild(el('p', { class: 'small', text: '明細 ' + got.lines.toLocaleString() + ' 行 → 彙總成 ' + got.rows.length.toLocaleString() + ' 筆（型號×年×類別）' }));
+        preview.appendChild(el('p', { class: 'small', text: yrs.map((y) => y + ' 年共 ' + Math.round(got.years[y]).toLocaleString() + ' 台').join('｜') }));
+        preview.appendChild(el('p', { class: 'muted small', text: '只會上傳型號、年份、類別、數量；客戶、業務、金額都不會離開這台電腦。' }));
+        const up = el('button', { class: 'btn btn-primary', text: '確認上傳', onclick: async () => {
+          up.disabled = true; status.textContent = '上傳中…';
+          try {
+            await X().api('stock.salesUpload', { file: fname, map: got.map, rows: got.rows });
+            closeModal(); X().toast('已更新業績資料，重新計算水位'); open(box);
+          } catch (e) { status.className = 'warn small'; status.textContent = '上傳失敗：' + e.message; up.disabled = false; }
+        } });
+        preview.appendChild(el('div', { class: 'mact' }, [up]));
+      } catch (e) {
+        status.className = 'warn small'; status.textContent = e.message;
+        if (e.needPw) pw.focus();
+      }
+      go.disabled = false;
+    });
+    modal('上傳業績表', [
+      el('p', { class: 'muted small', text: '選每週的業績表（.xlsx）。有密碼就輸入密碼：解密在你的瀏覽器裡做，密碼不會傳出去、也不會被記住。' }),
+      el('div', { class: 'field' }, [el('label', { for: 'su-file', text: '業績表檔案' }), fileIn]),
+      el('div', { class: 'field' }, [el('label', { for: 'su-pw', text: '檔案密碼' }), pw]),
+      el('div', { class: 'mact' }, [el('button', { class: 'btn btn-ghost', text: '取消', onclick: closeModal }), go]),
+      status, preview
+    ]);
+    pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
+  }
+
+  function modal(title, kids) {
+    const el = X().el;
+    closeModal();
+    const m = el('div', { id: 'sl-modal', class: 'drawer-bg', onclick: (e) => { if (e.target.id === 'sl-modal') closeModal(); } }, [
+      el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, [
+        el('div', { class: 'drawer-head' }, [el('h2', { text: title }), el('button', { class: 'icon-btn', 'aria-label': '關閉', text: '✕', onclick: closeModal })])
+      ].concat(kids))
+    ]);
+    document.body.appendChild(m);
+  }
+  function closeModal() { const m = document.getElementById('sl-modal'); if (m) m.remove(); }
+
+  window.GDStockLevel = { open: open, close() { closeModal(); } };
 })();
