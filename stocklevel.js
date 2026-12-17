@@ -47,6 +47,7 @@
 
     if (R.canUpload) body.appendChild(el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline', text: '⬆ 上傳業績表', onclick: uploadForm })]));
     body.appendChild(el('p', { class: 'muted small', text: '業績表：' + R.salesFile + '｜庫存表 ' + (R.stkStamp || R.stkDate) + '｜' + R.year + ' 年已過 ' + R.months + ' 個月｜預設交期 ' + R.defMonths + ' 個月' + (R.buffer ? '＋緩衝 ' + R.buffer : '') }));
+    if (R.salesWarn) body.appendChild(el('p', { class: 'alert-bar', role: 'alert', text: '⚠ ' + R.salesWarn }));
     if (!R.stkToday) body.appendChild(el('p', { class: 'alert-bar', role: 'alert', text: '⚠ 庫存表還停在 ' + (R.stkStamp || R.stkDate) + '，應該要有 ' + R.stkExpected + ' 的，水位計算可能不準' }));
     body.appendChild(el('div', { class: 'stats' }, [
       stat(cnt['低於水位'], '低於水位', 'bad'), stat(cnt['接近水位'], '接近水位', 'hi'),
