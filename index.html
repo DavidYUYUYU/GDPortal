@@ -15,6 +15,8 @@
 <script src="orders.js" defer></script>
 <script src="prices.js" defer></script>
 <script src="stocklevel.js" defer></script>
+<script src="repair.js" defer></script>
+<script src="admin.js" defer></script>
 </head>
 <body>
 
@@ -30,7 +32,7 @@
 <div id="app" hidden>
   <header class="topbar">
     <div class="wrap topbar-in">
-      <div class="logo"><span class="logo-mark">GD</span><span class="logo-text"><b>GD audio</b><small>業務總入口</small></span></div>
+      <a id="logo-home" class="logo" href="#" aria-label="回首頁"><span class="logo-mark">GD</span><span class="logo-text"><b>GD audio</b><small>業務總入口</small></span></a>
       <label class="search">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="搜尋型號、文件、停產料號…" aria-label="全站搜尋" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60">
@@ -69,13 +71,16 @@
   <main id="view-orders" class="wrap main" hidden></main>
   <main id="view-prices" class="wrap main" hidden></main>
   <main id="view-stocklevel" class="wrap main" hidden></main>
+  <main id="view-repair" class="wrap main" hidden></main>
+  <main id="view-admin" class="wrap main" hidden></main>
 </div>
 
 <div id="drawer" class="drawer-bg" hidden>
   <aside class="drawer" aria-label="版面設定">
     <div class="drawer-head"><h2>版面設定</h2><button id="btn-close" class="icon-btn" aria-label="關閉">✕</button></div>
     <div class="drawer-block">
-      <div class="label">顯示的區塊與順序</div>
+      <div class="label">顯示的區塊、名稱與順序</div>
+      <p class="muted small">按 ✎ 可以改區塊名稱（只改你自己看到的；清空就恢復原名）。</p>
       <ul id="set-list" class="set-list"></ul>
     </div>
     <div class="drawer-block">
@@ -89,6 +94,7 @@
       <div class="seg"><button class="on">中文</button><button disabled title="下一版提供">English（下一版）</button></div>
     </div>
     <p class="muted small">設定跟著 Google 帳號儲存，手機和電腦同步。</p>
+    <button id="btn-admin" class="btn btn-outline" hidden>👤 帳號與權限（管理者）</button>
     <button id="btn-logout" class="btn btn-outline">登出</button>
     <p id="ver" class="muted small"></p>
   </aside>

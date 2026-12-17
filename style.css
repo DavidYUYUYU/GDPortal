@@ -234,3 +234,33 @@ mark{background:#FEF3C7;color:inherit;border-radius:3px;padding:0 1px}
 .alert-bar{background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;border-radius:12px;padding:12px 16px;font-size:14px;line-height:1.6;margin:0}
 .panel.alert{border-color:#FCA5A5;background:#FFF7F7}
 .label.warn{color:var(--red)}
+
+.set-row .set-input{flex:1;width:auto;height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:inherit;accent-color:auto}
+
+/* 維修追蹤 */
+#view-repair{padding-bottom:48px}
+.modal.wide{width:min(760px,calc(100% - 24px))}
+.modal .drawer-head .icon-btn{flex:none}
+.tl{border-left:2px solid var(--line);margin:4px 0 4px 6px;padding-left:12px;display:flex;flex-direction:column;gap:8px}
+.tl-ev{position:relative}
+.tl-ev::before{content:'';position:absolute;left:-18px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
+.hbars{display:flex;flex-direction:column;gap:6px}
+.hbar{display:grid;grid-template-columns:minmax(80px,160px) 1fr auto;gap:10px;align-items:center;font-size:13px}
+.hbar-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hbar-t{background:var(--bg);border-radius:4px;height:12px;overflow:hidden}
+.hbar-b{display:block;height:100%;background:var(--ink);border-radius:4px}
+.hbar-v{color:var(--muted);white-space:nowrap}
+.tbl-wrap{overflow:auto}
+.tbl{border-collapse:collapse;width:100%;font-size:13px}
+.tbl th,.tbl td{border-bottom:1px solid var(--soft);padding:6px 8px;text-align:right;white-space:nowrap}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.ocard .srow-main{width:100%;text-align:left;padding:0}
+@media (max-width:640px){.hbar{grid-template-columns:90px 1fr auto}}
+
+a.logo{color:inherit;text-decoration:none;border-radius:10px}
+a.logo:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+#btn-admin{justify-content:center}
+.ck{display:flex;align-items:center;gap:8px;min-height:40px;font-size:14px}
+.ck input{width:20px;height:20px;accent-color:var(--ink);flex:none}
+.ck-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 12px}
+.drawer>*{flex-shrink:0}

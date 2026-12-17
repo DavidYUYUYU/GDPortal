@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v0.7.3
+/* GD 業務總入口 前端 v0.8.1
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -13,7 +13,8 @@
 
   let token = null;
   let D = null;            // bootstrap 回來的資料
-  let prefs = { hidden: {}, collapsed: { mywork: true }, order: [], openMode: 'remember' };
+  let prefs = { hidden: {}, collapsed: { mywork: true }, order: [], openMode: 'remember', names: {} };
+  const titleOf = (s) => (prefs.names && prefs.names[s.id]) || s.title;
   let lastActive = Date.now();
   let saveTimer = null;
 
@@ -224,6 +225,7 @@
       else if (s.id === 'inventory') body = inventoryBody();
       else if (s.id === 'customer') body = customerBody();
       else if (s.id === 'samples') body = samplesBody();
+      else if (s.id === 'repair') body = repairBody();
       else if (s.id === 'stocklevel') body = el('div', {}, [
         el('p', { class: 'muted small', text: '用業績表的月均銷量 × 交期算安全水位，跟今天的庫存表比對，列出低於水位、接近水位的型號。平日傍晚會自動通知。' }),
         el('a', { class: 'btn btn-primary', href: '#stocklevel', text: '開啟庫存水位' })
@@ -248,7 +250,7 @@
       renderSections();
       if (prefs.openMode === 'remember') savePrefs();
     } }, [
-      el('span', { class: 'sec-title', text: s.title }),
+      el('span', { class: 'sec-title', text: titleOf(s) }),
       el('span', { class: 'sec-toggle', text: open ? '收合 ▴' : '展開 ▾' })
     ]);
     const card = el('section', { class: 'panel' + ((s.id === 'inventory' || s.id === 'stocklevel') && stkStale() ? ' alert' : '') }, [head]);
@@ -386,6 +388,21 @@
     return el('div', {}, [
       el('div', { class: 'stats' }, facts),
       el('a', { class: 'btn btn-primary', href: '#samples', text: '開啟樣品借還' })
+    ]);
+  }
+
+  function repairBody() {
+    const rp = D.repair || {};
+    if (rp.error) return el('p', { class: 'warn small', text: rp.error });
+    const facts = [
+      el('div', { class: 'stat' }, [el('b', { text: String(rp.open || 0) }), el('span', { class: 'muted small', text: '我的維修單處理中' })])
+    ];
+    if (rp.late) facts.push(el('div', { class: 'stat bad' }, [el('b', { text: String(rp.late) }), el('span', { class: 'small', text: '超過 ' + rp.warn + ' 天' })]));
+    if (rp.quote) facts.push(el('div', { class: 'stat hi' }, [el('b', { text: String(rp.quote) }), el('span', { class: 'muted small', text: '等客戶回覆報價' })]));
+    if (rp.flagged) facts.push(el('div', { class: 'stat bad' }, [el('b', { text: String(rp.flagged) }), el('span', { class: 'small', text: rp.mgr ? '維修部逾時或停滯' : '你的客戶在維修部逾時或停滯' })]));
+    return el('div', {}, [
+      el('div', { class: 'stats' }, facts),
+      el('a', { class: 'btn btn-primary', href: '#repair', text: '開啟維修追蹤' })
     ]);
   }
 
@@ -582,12 +599,33 @@
 
   /* ---------- 設定抽屜 ---------- */
 
+  // 區塊改名：只改自己看到的名稱；清空就恢復原本名稱
+  function renameRow(li, s) {
+    const inp = el('input', { type: 'text', class: 'set-input', maxlength: '20', value: titleOf(s), 'aria-label': s.title + ' 的新名稱', placeholder: s.title });
+    const done = (ok) => {
+      if (ok) {
+        const v = inp.value.trim();
+        prefs.names = prefs.names || {};
+        if (!v || v === s.title) delete prefs.names[s.id]; else prefs.names[s.id] = v;
+        savePrefs(); renderSections();
+      }
+      renderSettings();
+    };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    li.textContent = '';
+    li.appendChild(inp);
+    li.appendChild(el('button', { class: 'mini', 'aria-label': '儲存名稱', text: '✓', onclick: () => done(true) }));
+    li.appendChild(el('button', { class: 'mini', 'aria-label': '取消', text: '✕', onclick: () => done(false) }));
+    inp.focus(); inp.select();
+  }
+
   function renderSettings() {
     const ul = $('set-list');
     ul.textContent = '';
     const list = orderedSections();
     list.forEach((s, i) => {
-      const cb = el('input', { type: 'checkbox', id: 'vis-' + s.id, 'aria-label': '顯示' + s.title });
+      const t = titleOf(s);
+      const cb = el('input', { type: 'checkbox', id: 'vis-' + s.id, 'aria-label': '顯示' + t });
       cb.checked = !prefs.hidden[s.id];
       cb.addEventListener('change', () => { prefs.hidden[s.id] = !cb.checked; renderSections(); savePrefs(); });
       const move = (d) => () => {
@@ -598,9 +636,10 @@
         prefs.order = ord; renderSettings(); renderSections(); savePrefs();
       };
       ul.appendChild(el('li', { class: 'set-row' }, [
-        el('label', { for: 'vis-' + s.id, class: 'set-name', text: s.title }),
-        el('button', { class: 'mini', 'aria-label': s.title + ' 上移', text: '↑', disabled: i === 0, onclick: move(-1) }),
-        el('button', { class: 'mini', 'aria-label': s.title + ' 下移', text: '↓', disabled: i === list.length - 1, onclick: move(1) }),
+        el('label', { for: 'vis-' + s.id, class: 'set-name', text: t }),
+        el('button', { class: 'mini', 'aria-label': '改名：' + t, title: '改名', text: '✎', onclick: (e) => renameRow(e.target.closest('li'), s) }),
+        el('button', { class: 'mini', 'aria-label': t + ' 上移', text: '↑', disabled: i === 0, onclick: move(-1) }),
+        el('button', { class: 'mini', 'aria-label': t + ' 下移', text: '↓', disabled: i === list.length - 1, onclick: move(1) }),
         cb
       ]));
     });
@@ -610,7 +649,15 @@
   /* ---------- 事件 ---------- */
 
   function bind() {
-    $('btn-settings').addEventListener('click', () => { renderSettings(); $('drawer').hidden = false; });
+    $('btn-settings').addEventListener('click', () => { renderSettings(); $('btn-admin').hidden = !(D && D.me.role === '管理者'); $('drawer').hidden = false; });
+    $('btn-admin').addEventListener('click', () => { $('drawer').hidden = true; location.hash = '#admin'; });
+    // 左上角 GD：回首頁、清掉搜尋、捲到最上面
+    $('logo-home').addEventListener('click', (e) => {
+      e.preventDefault();
+      $('q').value = ''; search('');
+      if (location.hash) location.hash = ''; else route();
+      window.scrollTo(0, 0);
+    });
     $('btn-bell').addEventListener('click', () => { $('noti').hidden = false; drawNotices(); pollNotices(true); });
     $('noti-close').addEventListener('click', () => { $('noti').hidden = true; });
     $('noti').addEventListener('click', (e) => { if (e.target === $('noti')) $('noti').hidden = true; });
@@ -683,12 +730,18 @@
   function route() {
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
-    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : '';
+    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && D.me.role === '管理者' ? 'admin' : '';
     $('home').hidden = !!view;
     $('view-samples').hidden = view !== 'samples';
     $('view-orders').hidden = view !== 'orders';
     $('view-prices').hidden = view !== 'prices';
     $('view-stocklevel').hidden = view !== 'stocklevel';
+    $('view-repair').hidden = view !== 'repair';
+    $('view-admin').hidden = view !== 'admin';
+    if (view !== 'admin' && window.GDAdmin) window.GDAdmin.close();
+    if (view === 'admin') window.GDAdmin.open($('view-admin'));
+    if (view !== 'repair' && window.GDRepair) window.GDRepair.close();
+    if (view === 'repair') window.GDRepair.open($('view-repair'));
     if (view === 'stocklevel') window.GDStockLevel.open($('view-stocklevel'));
     if (view === 'prices') window.GDPrices.open($('view-prices'));
     if (view !== 'samples' && window.GDSamples) window.GDSamples.close();
