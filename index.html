@@ -14,6 +14,7 @@
 <script src="samples.js" defer></script>
 <script src="orders.js" defer></script>
 <script src="prices.js" defer></script>
+<script src="stocklevel.js" defer></script>
 </head>
 <body>
 
@@ -48,6 +49,7 @@
   </header>
 
   <main id="home" class="wrap main">
+    <div id="stk-alert" class="alert-bar" role="alert" hidden></div>
     <div class="hello">
       <div>
         <h1 id="hello-title">早安</h1>
@@ -66,6 +68,7 @@
   <main id="view-samples" class="wrap main" hidden></main>
   <main id="view-orders" class="wrap main" hidden></main>
   <main id="view-prices" class="wrap main" hidden></main>
+  <main id="view-stocklevel" class="wrap main" hidden></main>
 </div>
 
 <div id="drawer" class="drawer-bg" hidden>

@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v0.6.0
+/* GD 業務總入口 前端 v0.7.3
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -134,6 +134,19 @@
     renderSections();
     if (doRoute !== false) route();
     setBell(D.unread || 0);
+    stkAlert();
+  }
+
+  // 庫存表日期跟今天對不上：首頁頂端跳紅色提醒
+  function stkStale() { return !!(D && D.stkCheck && D.stkCheck.stale); }
+  function stkAlert() {
+    const b = $('stk-alert');
+    if (!stkStale()) { b.hidden = true; return; }
+    const c = D.stkCheck;
+    b.textContent = '';
+    b.appendChild(el('b', { text: '⚠ 庫存表還停在 ' + (c.stamp || '（沒有檔案）') }));
+    b.appendChild(el('span', { text: '　請放入 ' + c.expected + ' 的庫存表，查價和庫存水位才會是最新的。' }));
+    b.hidden = false;
   }
 
   async function load() {
@@ -211,6 +224,10 @@
       else if (s.id === 'inventory') body = inventoryBody();
       else if (s.id === 'customer') body = customerBody();
       else if (s.id === 'samples') body = samplesBody();
+      else if (s.id === 'stocklevel') body = el('div', {}, [
+        el('p', { class: 'muted small', text: '用業績表的月均銷量 × 交期算安全水位，跟今天的庫存表比對，列出低於水位、接近水位的型號。平日傍晚會自動通知。' }),
+        el('a', { class: 'btn btn-primary', href: '#stocklevel', text: '開啟庫存水位' })
+      ]);
       else if (s.id === 'prices') body = el('div', {}, [
         el('p', { class: 'muted small', text: '打型號就看到建議售價、經銷價、量價' + (D.canSI ? '，以及你的 SI 分層價' : '') + '。上方搜尋框也會一起顯示價格。' }),
         el('a', { class: 'btn btn-primary', href: '#prices', text: '開啟查價' })
@@ -234,7 +251,7 @@
       el('span', { class: 'sec-title', text: s.title }),
       el('span', { class: 'sec-toggle', text: open ? '收合 ▴' : '展開 ▾' })
     ]);
-    const card = el('section', { class: 'panel' }, [head]);
+    const card = el('section', { class: 'panel' + ((s.id === 'inventory' || s.id === 'stocklevel') && stkStale() ? ' alert' : '') }, [head]);
     if (open) card.appendChild(el('div', { class: 'sec-body' }, [body]));
     return card;
   }
@@ -345,12 +362,12 @@
 
   function inventoryBody() {
     const st = D.stock || {};
-    if (st.lazy) { ensureStock(); return el('p', { class: 'muted small', text: '讀取今天的 STK 庫存中…' }); }
+    if (st.lazy) { ensureStock(); return el('p', { class: 'muted small', text: '讀取今天的庫存表中…' }); }
     if (st.error) return el('p', { class: 'warn small', text: st.error });
     const low = (st.rows || []).filter((r) => r.qty < 10).length;
     return el('div', { class: 'info' }, [
-      el('p', {}, [el('b', { text: st.file || '' }), el('span', { class: 'muted small', text: '　' + (st.rows || []).length + ' 個品項' })]),
-      st.isToday ? null : el('p', { class: 'warn small', text: '今天的 STK 還沒放進資料夾，目前顯示的是 ' + (st.date || '') + ' 的庫存' }),
+      el('p', {}, [el('b', { text: '庫存表 ' + (st.stamp || st.date || '') }), el('span', { class: 'muted small', text: '　' + (st.rows || []).length + ' 個品項' })]),
+      !st.stale ? null : el('p', { class: 'warn small', text: '庫存表還停在 ' + (st.stamp || st.date || '') + '，應該要有 ' + st.expected + ' 的' }),
       el('p', { class: 'muted small', text: '在上方搜尋框打型號、料號或品名就會顯示庫存。低於 10 的有 ' + low + ' 項，報價前請與倉管確認。' })
     ]);
   }
@@ -499,9 +516,11 @@
       const m = (n) => (n === null || n === undefined ? '—' : Math.round(n).toLocaleString('en-US'));
       box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label', text: '價格' })].concat(
         prices.map((r) => resRow(r.it.model + (r.it.name ? '　' + r.it.name : ''),
-          '建議 ' + m(r.it.msrp) + '｜經銷 ' + m(r.it.dealer) + (P.canSI && r.it.si ? '｜SI ' + m(r.it.si) : ''), '', '', raw, r.m.fuzzy)))));
+          '建議 ' + m(r.it.msrp) + '｜經銷 ' + m(r.it.dealer) + (P.canSI && r.it.si ? '｜SI ' + m(r.it.si) : '') +
+          (P.hasStock ? '｜庫存 ' + (r.it.stock === null || r.it.stock === undefined ? '—' : r.it.stock) + '（' + P.stkStamp + '）' : ''),
+          P.hasStock && r.it.stock !== null && r.it.stock !== undefined && r.it.stock < 10 ? 'warn' : '', '', raw, r.m.fuzzy)))));
     }
-    if (stock.length) box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label', text: '庫存（' + D.stock.date + '）' })].concat(
+    if (stock.length) box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label' + (D.stock.stale ? ' warn' : ''), text: '庫存 ' + (D.stock.stamp || D.stock.date) + (D.stock.stale ? '（不是最新，應為 ' + D.stock.expected + '）' : '') })].concat(
       stock.map((r) => {
         const x = r.it;
         const row = resRow([x.spec, x.name].filter(Boolean).join('　') || x.code, x.qty < 10 ? '剩 ' + x.qty + '・請與倉管確認' : '庫存 ' + x.qty, x.qty < 10 ? 'warn' : '', '', raw, r.m.fuzzy);
@@ -664,11 +683,13 @@
   function route() {
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
-    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : '';
+    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : '';
     $('home').hidden = !!view;
     $('view-samples').hidden = view !== 'samples';
     $('view-orders').hidden = view !== 'orders';
     $('view-prices').hidden = view !== 'prices';
+    $('view-stocklevel').hidden = view !== 'stocklevel';
+    if (view === 'stocklevel') window.GDStockLevel.open($('view-stocklevel'));
     if (view === 'prices') window.GDPrices.open($('view-prices'));
     if (view !== 'samples' && window.GDSamples) window.GDSamples.close();
     if (view !== 'orders' && window.GDOrders) window.GDOrders.close();

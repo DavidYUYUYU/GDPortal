@@ -1,4 +1,4 @@
-/* GD 業務總入口 — 查價頁面 v0.6.0
+/* GD 業務總入口 — 查價頁面 v0.7.2
  * 價格只存在記憶體（不寫進瀏覽器儲存），登出或關閉分頁就消失。
  */
 (function () {
@@ -36,7 +36,8 @@
     box.appendChild(header());
     const body = el('div', { class: 'panel sv-body' });
     box.appendChild(body);
-    body.appendChild(el('p', { class: 'muted small', text: P.file + '｜更新 ' + P.updated + '｜' + P.items.length + ' 個型號' }));
+    body.appendChild(el('p', { class: 'muted small', text: P.file + '｜更新 ' + P.updated + '｜' + P.items.length + ' 個型號' + (P.hasStock ? '｜庫存 ' + P.stkStamp : '') }));
+    if (P.hasStock && !P.stkToday) body.appendChild(el('p', { class: 'alert-bar', role: 'alert', text: '⚠ 庫存表還停在 ' + P.stkStamp + '，應該要有 ' + P.stkExpected + ' 的，下面的庫存可能不準' }));
     const input = el('input', { type: 'search', class: 'sv-q', placeholder: '打型號或品名，例如 sm58、glxd', maxlength: '60', value: q, 'aria-label': '搜尋型號', autocomplete: 'off', autocapitalize: 'off', enterkeyhint: 'search' });
     body.appendChild(input);
     if (P.canSI) {
@@ -62,12 +63,19 @@
     input.focus();
   }
 
+  function stockTag(n) {
+    const el = X().el, st = X().prices().stkStamp;
+    if (n === null || n === undefined) return el('span', { class: 'stag muted', text: '庫存表找不到｜' + st });
+    const old = !X().prices().stkToday;
+    return el('span', { class: 'stag ' + (n < 10 || old ? 'bad' : 'ok'), text: '庫存 ' + n + (n < 10 ? '・請與倉管確認' : '') + '｜' + st + (old ? '（舊）' : '') });
+  }
+
   function card(it, fuzzy, canSI) {
     const el = X().el;
     const cell = (label, v, cls) => el('div', { class: 'pcell' + (cls ? ' ' + cls : '') }, [el('span', { class: 'muted small', text: label }), el('b', { text: v })]);
     const cells = [cell('建議售價', money(it.msrp)), cell('經銷價', money(it.dealer))];
     if (it.vol !== null) cells.push(cell('量價' + (it.volq ? '（' + it.volq + ' 台以上）' : ''), money(it.vol)));
-    if (it.demo !== null) cells.push(cell('展示機', money(it.demo)));
+    if (it.demo !== null && it.demo !== undefined) cells.push(typeof it.demo === 'number' ? cell('展示機', money(it.demo)) : cell('展示機', String(it.demo), 'txt'));
     if (canSI) cells.push(cell('SI 價（' + it.siTier + '）', money(it.si), 'si'));
     if (canSI && showAdv) {
       cells.push(cell('成本', money(it.cost)));
@@ -77,6 +85,7 @@
     return el('div', { class: 'pcard' }, [
       el('div', { class: 'pcard-top' }, [
         el('b', { text: it.model }),
+        X().prices().hasStock ? stockTag(it.stock) : null,
         fuzzy ? el('span', { class: 'fuzzy', text: '相近' }) : null,
         el('span', { class: 'muted small', text: [it.name, it.cat].filter(Boolean).join('｜') })
       ]),

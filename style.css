@@ -222,3 +222,15 @@ mark{background:#FEF3C7;color:inherit;border-radius:3px;padding:0 1px}
 .pcell{background:var(--bg);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column}
 .pcell b{font-size:16px}
 .pcell.si{background:#DBE4FF}
+
+/* 庫存水位 */
+.bar{height:8px;border-radius:4px;background:var(--bg);overflow:hidden}
+.bar-in{display:block;height:100%;background:#9CA3AF}
+.bar-in.bad{background:var(--red)} .bar-in.busy{background:#D97706} .bar-in.ok{background:var(--green)}
+.stag.muted{background:var(--bg);color:#6B7280}
+.pcell.txt b{font-size:14px;font-weight:600}
+
+/* 庫存表過期提醒 */
+.alert-bar{background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;border-radius:12px;padding:12px 16px;font-size:14px;line-height:1.6;margin:0}
+.panel.alert{border-color:#FCA5A5;background:#FFF7F7}
+.label.warn{color:var(--red)}
