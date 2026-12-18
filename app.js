@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v1.2.0
+/* GD 業務總入口 前端 v1.3.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -806,7 +806,12 @@
 
   /* ---------- 分頁切換（#samples 開樣品借還；手機返回鍵也能回首頁） ---------- */
 
+  let lastHash = location.hash;
   function route() {
+    // 型號清單有沒存的修改：離開訂貨頁前先問，取消就回到原頁
+    if (window.GDOrders && window.GDOrders.dirty && window.GDOrders.dirty() && !/^#orders/.test(location.hash) &&
+        !window.confirm('型號清單有修改還沒儲存，確定要離開？（修改會不見）')) { history.replaceState(null, '', lastHash || '#orders/models'); return; }
+    lastHash = location.hash;
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
     const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && D.me.role === '管理者' ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : '';

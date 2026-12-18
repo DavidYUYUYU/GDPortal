@@ -299,3 +299,24 @@ a.logo:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
 .catrow input:not([type=color]){min-height:40px;border:1px solid #D5D9E0;border-radius:10px;padding:6px 10px;font:inherit;font-size:15px}
 #ar-modal .ck{flex-wrap:wrap}
 #ar-modal textarea{min-height:200px}
+
+/* v1.3.0 型號清單 */
+.mtable-wrap{overflow-x:auto;margin-top:8px;-webkit-overflow-scrolling:touch}
+.mtable{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
+.mtable th{text-align:left;font-weight:600;color:var(--muted,#667);padding:6px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card,#fff)}
+.mtable td{padding:3px 4px;border-bottom:1px solid var(--soft);vertical-align:middle}
+.mtable td.c{text-align:center;width:48px}
+.mtable td:first-child{width:30%}
+.mtable input:not([type]),.mtable input[type=text]{width:100%;min-height:34px;border:1px solid transparent;border-radius:6px;padding:0 6px;font:inherit;background:transparent}
+.mtable input:not([type]):hover{border-color:var(--soft)}
+.mtable input:not([type]):focus{border-color:var(--line);background:var(--card,#fff);outline:2px solid var(--accent,#2563eb);outline-offset:-1px}
+.mtable tr.off input:not([type]){color:var(--muted,#888);text-decoration:line-through}
+.mtable tr.dup{background:rgba(220,38,38,.07)}
+.mt-cell{display:flex;gap:4px;align-items:center}
+.mtable.mini{min-width:0;font-size:13px}
+.mtable.mini td{padding:4px 6px}
+.imp{background:var(--soft2,rgba(37,99,235,.05));border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0}
+.fieldi{display:flex;flex-direction:column;gap:4px}
+.fieldi select{min-height:36px;border:1px solid var(--line);border-radius:8px;font:inherit;padding:0 6px}
+.nrow.col{flex-direction:column;align-items:flex-start}
+.admin-act.wrap{flex-wrap:wrap}
