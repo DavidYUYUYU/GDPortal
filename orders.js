@@ -132,15 +132,17 @@
     const el = X().el;
     if (!I.brands.length) { body.appendChild(el('p', { class: 'muted', text: '你目前沒有可訂貨的品牌，請洽系統管理員。' })); return; }
 
-    body.appendChild(el('div', { class: 'label', text: '1．品牌' }));
-    body.appendChild(el('div', { class: 'chips' }, I.brands.map((b) => el('button', {
-      class: 'chip' + (draft.brand === b ? ' on' : ''), text: b,
-      onclick: () => { if (draft.brand !== b && draft.items.length && !confirmSwitch()) return; draft.brand = b; draft.items = []; render(); }
-    }))));
-
-    const pms = (I.brandPm && I.brandPm[draft.brand]) || [];
-    body.appendChild(el('p', { class: 'small muted', text: draft.brand + ' 負責 PM：' + (pms.length ? pms.map((p) => p.name).join('、') : '還沒指定（請管理者到「通知設定」設定）') }));
-    body.appendChild(el('div', { class: 'label', text: '2．加入型號' }));
+    const pmOf = (b) => ((I.brandPm && I.brandPm[b]) || []).map((p) => p.name).join('、');
+    body.appendChild(el('div', { class: 'label', text: '1．選品牌（可以混著訂：切換品牌，已加的型號會保留，送出時自動依品牌分給各自的 PM）' }));
+    body.appendChild(el('div', { class: 'bsel', role: 'radiogroup', 'aria-label': '品牌' }, I.brands.map((b) => {
+      const n = draft.items.filter((x) => x.brand === b).length;
+      return el('button', { class: 'bsel-b' + (draft.brand === b ? ' on' : ''), role: 'radio', 'aria-checked': String(draft.brand === b),
+        onclick: () => { if (draft.brand === b) return; draft.brand = b; render(); } }, [
+        el('b', { text: b }),
+        el('span', { class: 'small', text: '負責 PM：' + (pmOf(b) || '未指定') }),
+        el('span', { class: 'small bsel-n', text: n ? '已加 ' + n + ' 項' : '' })]);
+    })));
+    body.appendChild(el('div', { class: 'label', text: '2．加入 ' + draft.brand + ' 的型號' }));
     const q = el('input', { type: 'search', class: 'sv-q', placeholder: '搜尋 ' + draft.brand + ' 型號或品名', maxlength: '60', 'aria-label': '搜尋型號', autocomplete: 'off', autocapitalize: 'off', enterkeyhint: 'search' });
     const res = el('div', { class: 'rows' });
     body.appendChild(q); body.appendChild(res);
@@ -188,7 +190,12 @@
     function drawItems() {
       list.textContent = '';
       if (!draft.items.length) { list.appendChild(el('p', { class: 'muted small', text: '還沒有加入型號' })); return; }
-      draft.items.forEach((it, i) => {
+      const bs = draft.items.map((x) => x.brand).filter((b, i, a) => a.indexOf(b) === i);
+      if (bs.length > 1) list.appendChild(el('p', { class: 'small', text: '這次會拆成 ' + bs.length + ' 張單：' + bs.map((b) => b + '（通知 ' + (pmOf(b) || '未指定 PM') + '）').join('、') }));
+      let lastB = '';
+      draft.items.slice().sort((a, b) => (a.brand === b.brand ? 0 : bs.indexOf(a.brand) - bs.indexOf(b.brand))).forEach((it) => {
+        const i = draft.items.indexOf(it);
+        if (it.brand !== lastB) { lastB = it.brand; list.appendChild(el('div', { class: 'label', text: it.brand + '　→ ' + (pmOf(it.brand) || '未指定 PM') })); }
         const qty = el('input', { type: 'number', min: '1', max: '9999', inputmode: 'numeric', value: String(it.qty), class: 'qty', 'aria-label': it.model + ' 數量' });
         qty.addEventListener('input', () => { it.qty = Math.max(0, Math.floor(Number(qty.value)) || 0); });
         list.appendChild(el('div', { class: 'item' }, [
@@ -202,9 +209,10 @@
     }
     function addItem(model, name, custom) {
       if (!model) return;
-      const hit = draft.items.find((x) => x.model === model);
-      if (hit) hit.qty += 1; else draft.items.push({ model: model, name: name, qty: 1, custom: custom });
+      const hit = draft.items.find((x) => x.model === model && x.brand === draft.brand);
+      if (hit) hit.qty += 1; else draft.items.push({ brand: draft.brand, model: model, name: name, qty: 1, custom: custom });
       drawItems();
+      const n = body.querySelector('.bsel-b.on .bsel-n'); if (n) n.textContent = '已加 ' + draft.items.filter((x) => x.brand === draft.brand).length + ' 項';
     }
     drawItems();
 
@@ -229,8 +237,9 @@
       if (draft.items.some((x) => !(x.qty > 0))) { msg.textContent = '數量要大於 0'; return; }
       send.disabled = true; send.textContent = '送出中…';
       try {
+        draft.items.forEach((x) => { if (!x.brand) x.brand = draft.brand; });
         const r = await X().api('orders.create', draft);
-        X().toast('已送出 ' + r.id);
+        X().toast('已送出 ' + r.id + ((r.ids || []).length > 1 ? '（依品牌拆成 ' + r.ids.length + ' 張，各自通知 PM）' : ''));
         draft = { brand: draft.brand, items: [], need: '', urgent: false, cust: '', note: '' };
         tab = 'mine'; load(true);
       } catch (e) { msg.textContent = e.message; send.disabled = false; send.textContent = '送出申請'; }

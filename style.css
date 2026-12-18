@@ -386,3 +386,13 @@ details.otl.has-new summary{font-weight:600}
 .otl-ev.msg.pm .otl-tx{background:rgba(29,78,216,.08)}
 .otl-reply{display:flex;gap:8px;margin-top:6px}
 .otl-reply input{flex:1;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:inherit}
+
+/* v1.6.1 新增申請：品牌大區塊 */
+.bsel{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin:8px 0 16px}
+.bsel-b{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:16px 18px;min-height:92px;border:2px solid var(--line);border-radius:14px;background:var(--card);text-align:left}
+.bsel-b b{font-size:22px;line-height:1.2}
+.bsel-b .small{color:var(--muted)}
+.bsel-b.on{border-color:var(--primary);background:var(--primary);color:var(--on-primary)}
+.bsel-b.on .small{color:var(--on-primary);opacity:.85}
+.bsel-b:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.bsel-n{font-weight:600}
