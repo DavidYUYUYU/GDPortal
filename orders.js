@@ -50,10 +50,10 @@
     if (!I.isViewer && I.brands.length) tabs.push(['new', '新增申請', 0]);
     tabs.push(['mine', '我的申請', openMine]);
     if (I.canManage || I.isViewer) tabs.push(['manage', I.isViewer ? '全部申請' : '管理', toHandle]);
-    if (I.canModels) tabs.push(['models', '型號清單', 0]);
+    if (I.canModels) { tabs.push(['models', '型號清單', 0]); tabs.push(['eol', '停產清單', 0]); }
     if (I.isAdmin) tabs.push(['notify', '通知設定', 0]);
     box.appendChild(el('div', { class: 'seg sv-tabs', role: 'tablist' }, tabs.map((t) =>
-      el('button', { class: tab === t[0] ? 'on' : '', role: 'tab', 'aria-selected': String(tab === t[0]), onclick: () => { if (tab === 'models' && t[0] !== 'models' && !leaveModels()) return; tab = t[0]; render(); } },
+      el('button', { class: tab === t[0] ? 'on' : '', role: 'tab', 'aria-selected': String(tab === t[0]), onclick: () => { if (t[0] !== tab && (tab === 'models' || tab === 'eol') && !leaveLists()) return; tab = t[0]; render(); } },
         [t[1] + (t[2] ? '（' + t[2] + '）' : '')]))));
     // 型號清單有沒存的修改，換分頁前先問
     const body = el('div', { class: 'panel sv-body' });
@@ -61,7 +61,7 @@
     if (tab === 'new') newTab(body);
     if (tab === 'mine') listOrders(body, mine, 'mine');
     if (tab === 'manage') manageTab(body);
-    if (tab === 'models' && I.canModels) modelsTab(body);
+    if ((tab === 'models' || tab === 'eol') && I.canModels) listTab(tab, body);
     if (tab === 'notify' && I.isAdmin) notifyTab(body);
   }
 
@@ -91,6 +91,13 @@
     });
 
     body.appendChild(el('div', { class: 'label', text: '品牌與訂貨 PM（「品牌PM」指的就是這裡的人）' }));
+    body.appendChild(helpBox([
+      ['每個品牌各自的 PM', '在品牌那列填 PM 的 Google Email。一個品牌可以有多個 PM（用逗號分開），一個人也可以負責多個品牌（每個品牌都填他）。'],
+      ['PM 的帳號', '先到「帳號與權限 → 帳號」新增，角色選「PM」。PM 自己也要訂貨的話，「可訂貨品牌」空白＝全部品牌都能訂。'],
+      ['PM 能做什麼', '只看得到、只能處理自己品牌的訂貨申請；只收自己品牌的新申請／急件通知；可以管理自己品牌的「型號清單」和「停產清單」（匯入、編輯）。'],
+      ['換人', '改這裡的 Email 就好，型號、停產、訂單資料都不會不見。'],
+      ['新品牌', '按「＋ 新增品牌」、勾啟用、儲存。之後到「型號清單」「停產清單」選這個品牌匯入，會自動建分頁。']
+    ]));
     const brands = R.brands.map((b) => brandRow(b));
     const holder = el('div', {}, brands.map((b) => b.node));
     body.appendChild(holder);
@@ -325,148 +332,226 @@
   }
 
 
-  /* ---------- 型號清單（訂貨 PM 管自己的品牌；管理者全部） ---------- */
+  /* ---------- 型號清單、停產清單（訂貨 PM 管自己的品牌；管理者全部） ----------
+   * 兩種清單共用同一套：表格編輯、匯入 CSV／Excel（對欄位＋預覽）、匯出、儲存。
+   */
 
-  let MS = null;   // { brand, brands, rows:[{model,name,on,note,eol}], ver, dirty, q, legacy, imp }
-  window.addEventListener('beforeunload', (e) => { if (MS && MS.dirty) { e.preventDefault(); e.returnValue = ''; } });
+  const KINDS = {
+    models: {
+      title: '型號清單', list: 'orders.models', save: 'orders.modelsave', file: '訂貨型號', unit: '個型號',
+      intro: '這裡就是業務訂貨時可以選的型號。改完按「儲存」才會生效；停產清單裡有的型號，訂貨頁會自動隱藏。',
+      cols: [{ k: 'model', h: '型號', max: 60, req: true }, { k: 'name', h: '品名', max: 120 }, { k: 'on', h: '啟用', check: true }, { k: 'note', h: '備註', max: 200 }],
+      imp: [['model', '型號（必填）'], ['name', '品名'], ['desc', '品名空白或跟型號一樣時，改用'], ['on', '啟用'], ['note', '備註'], ['brand', '品牌（只匯入這個品牌的列）']],
+      blank: () => ({ model: '', name: '', on: true, note: '' }),
+      guess(h, find) {
+        const m = {};
+        const sku = find(/^(sku|料號|partno|partnumber|part#|itemno|品號)/);
+        if (sku >= 0) { m.model = sku; m.name = find(/型號|品名|名稱|name|說明|description|desc/, [sku]); m.desc = find(/說明|description|desc/, [sku, m.name]); }
+        else { m.model = find(/型號|model/); m.name = find(/品名|名稱|name|說明|description|desc/, [m.model]); }
+        m.on = find(/啟用|enable|active|上架/); m.note = find(/備註|note|remark/); m.brand = find(/^(品牌|brand)$/);
+        return m;
+      },
+      noHead: (w) => (w >= 6 ? { model: 0, name: 3, note: 1, on: 4, brand: 5 } : { model: 0, name: 1, on: 2, note: 3 }),
+      help: [
+        ['誰看得到這頁', '管理者看全部品牌；訂貨 PM 只看得到自己負責的品牌；業務和檢視者看不到。'],
+        ['怎麼指定品牌 PM', '管理者到「通知設定 → 品牌與訂貨 PM」，在品牌那列填 PM 的 Google Email（多個用逗號）。PM 的帳號也要先加在「帳號與權限」。'],
+        ['新品牌', '先在「品牌與訂貨 PM」新增品牌並啟用，這裡就會出現；第一次儲存會自動建「訂貨型號-品牌」分頁。'],
+        ['匯入', '支援 CSV 和 .xlsx。先對欄位、看預覽，選「合併」或「取代」，按「套用到表格」，最後按「儲存」。檔案有「品牌」欄時只匯入目前品牌。'],
+        ['兩人同時改', '後存的人會被擋下，請重新整理再改，不會互相蓋掉。']
+      ]
+    },
+    eol: {
+      title: '停產清單', list: 'orders.eol', save: 'orders.eolsave', file: '停產', unit: '筆',
+      intro: '首頁的停產資訊、搜尋、庫存水位、訂貨頁隱藏停產型號，都讀這份清單。改完按「儲存」，大約 1 分鐘內各處生效。',
+      cols: [{ k: 'line', h: '產品線', max: 40 }, { k: 'model', h: '型號', max: 60, req: true }, { k: 'desc', h: '說明', max: 120 },
+        { k: 'date', h: '停產日期', max: 20, ph: 'YYYY-MM-DD' }, { k: 'replace', h: '取代型號', max: 80 }, { k: 'note', h: '備註', max: 160 }],
+      imp: [['model', '型號（必填）'], ['line', '產品線'], ['desc', '說明'], ['date', '停產日期'], ['replace', '取代型號'], ['note', '備註'], ['brand', '品牌（只匯入這個品牌的列）']],
+      blank: () => ({ line: '', model: '', desc: '', date: '', replace: '', note: '' }),
+      guess(h, find) {   // 跟後端 Eol.gs 的認法一樣：先認取代，型號才不會被搶走
+        const m = {}, used = [];
+        const take = (k, re) => { const j = find(re, used); if (j >= 0) { m[k] = j; used.push(j); } };
+        take('replace', /取代|替代|replace|successor|alternative/);
+        take('date', /停產日|停產日期|公告日|discontinu.*date|eoldate|^date$|日期/);
+        take('brand', /^(品牌|brand)$/);
+        take('line', /產品線|productline|系列|series|category|分類/);
+        take('model', /型號|discontinuedsku|^sku|model|料號|partno|partnumber/);
+        take('desc', /說明|description|品名|名稱|^name$/);
+        take('note', /備註|note|remark|comment/);
+        return m;
+      },
+      noHead: (w) => (w >= 7 ? { brand: 0, line: 1, model: 2, desc: 3, date: 4, replace: 5, note: 6 } : { line: 0, model: 1, desc: 2, date: 3, replace: 4, note: 5 }),
+      help: [
+        ['誰看得到這頁', '跟型號清單一樣：管理者看全部品牌，訂貨 PM 只看自己負責的品牌。'],
+        ['資料放哪', '存在 GDPortal 試算表的「停產-品牌」分頁。放在別的檔案（指令碼屬性 EOL_FILE_IDS）的停產資料一樣會讀，但不能在這裡改。'],
+        ['匯入', '原廠給的停產表（CSV 或 .xlsx）直接匯入。表頭中英文都認：Product Line、Discontinued SKU、Description、Discontinuation Date…'],
+        ['日期', '寫成 2026-12-31。Excel 的日期格式匯入時會自動轉。']
+      ]
+    }
+  };
+  const ST = {};   // 每種清單一份：{ brand, brands, rows, ver, dirty, q, legacy, other, imp, src }
+  window.addEventListener('beforeunload', (e) => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
+  function anyDirty() { return Object.keys(ST).some((k) => ST[k] && ST[k].dirty); }
 
-  function leaveModels() {
-    if (!MS || !MS.dirty) return true;
-    if (!window.confirm('型號清單有修改還沒儲存，確定要離開？（修改會不見）')) return false;
-    MS.dirty = false; return true;
+  function leaveLists() {
+    if (!anyDirty()) return true;
+    if (!window.confirm('清單有修改還沒儲存，確定要離開？（修改會不見）')) return false;
+    Object.keys(ST).forEach((k) => { if (ST[k]) ST[k].dirty = false; });
+    return true;
   }
 
   const mkey = (s) => String(s || '').replace(/\s+/g, '').toUpperCase();
 
-  async function modelsTab(body, brand) {
+  function helpBox(items, open) {
     const el = X().el;
-    if (!MS || brand || MS.reload) {
-      body.appendChild(el('p', { class: 'muted small', text: '載入型號清單…' }));
-      try {
-        const r = await X().api('orders.models', { brand: brand || (MS && MS.brand) || '' });
-        MS = { brand: r.brand, brands: r.brands, rows: r.rows, ver: r.ver, legacy: r.legacy, dirty: false, q: '', imp: null };
-      } catch (e) { body.textContent = ''; body.appendChild(el('p', { class: 'warn', text: '讀取失敗：' + e.message })); return; }
-    }
-    if (tab !== 'models') return;
-    drawModels(body);
+    const d = el('details', { class: 'help' }, [el('summary', { text: '使用說明與設定方式' })].concat(items.map((x) =>
+      el('p', { class: 'small' }, [el('b', { text: x[0] + '：' }), x[1]]))));
+    if (open) d.open = true;
+    return d;
   }
 
-  function drawModels(body) {
-    const el = X().el;
+  async function listTab(kind, body, brand) {
+    const el = X().el, K = KINDS[kind];
+    let S = ST[kind];
+    if (!S || brand || S.reload) {
+      body.textContent = '';
+      body.appendChild(el('p', { class: 'muted small', text: '載入' + K.title + '…' }));
+      try {
+        const r = await X().api(K.list, { brand: brand || (S && S.brand) || '' });
+        ST[kind] = S = { brand: r.brand, brands: r.brands, rows: r.rows, ver: r.ver, legacy: r.legacy, other: r.other || 0, dirty: false, q: '', imp: null };
+      } catch (e) { body.textContent = ''; body.appendChild(el('p', { class: 'warn', text: '讀取失敗：' + e.message })); return; }
+    }
+    if (tab !== kind) return;
+    drawList(kind, body);
+  }
+
+  function drawList(kind, body) {
+    const el = X().el, K = KINDS[kind], S = ST[kind];
     body.textContent = '';
-    body.appendChild(el('p', { class: 'muted small', text: '這裡就是業務訂貨時可以選的型號。改完按「儲存」才會生效；停產清單裡有的型號，訂貨頁會自動隱藏。' }));
+    body.appendChild(el('p', { class: 'muted small', text: K.intro }));
+    body.appendChild(helpBox(K.help, !S.rows.length));
 
-    if (MS.brands.length > 1) body.appendChild(el('div', { class: 'chips' }, MS.brands.map((b) => el('button', {
-      class: 'chip' + (MS.brand === b ? ' on' : ''), text: b,
-      onclick: () => { if (b === MS.brand || !leaveModels()) return; body.textContent = ''; modelsTab(body, b); }
+    if (S.brands.length > 1) body.appendChild(el('div', { class: 'chips' }, S.brands.map((b) => el('button', {
+      class: 'chip' + (S.brand === b ? ' on' : ''), text: b,
+      onclick: () => { if (b === S.brand || !leaveLists()) return; listTab(kind, body, b); }
     }))));
-    if (MS.legacy) body.appendChild(el('p', { class: 'small warn', text: '這個品牌的型號目前在舊的「訂貨型號」分頁。按一次「儲存」就會搬到「訂貨型號-' + MS.brand + '」。' }));
+    if (S.legacy) body.appendChild(el('p', { class: 'small warn', text: '這個品牌的型號目前在舊的「訂貨型號」分頁。按一次「儲存」就會搬到「訂貨型號-' + S.brand + '」。' }));
+    if (S.other) body.appendChild(el('p', { class: 'small muted', text: '另外有 ' + S.other + ' 筆 ' + S.brand + ' 停產資料放在其他分頁或檔案，一樣有效，但不能在這裡改。' }));
 
-    // 工具列
     const file = el('input', { type: 'file', accept: '.csv,.xlsx', hidden: true, 'aria-label': '選擇要匯入的檔案' });
-    file.addEventListener('change', () => { const f = file.files[0]; file.value = ''; if (f) importFile(body, f); });
-    const save = el('button', { class: 'btn btn-primary', text: MS.dirty ? '儲存' : '已儲存', onclick: () => saveModels(body) });
-    save.disabled = !MS.dirty && !MS.legacy;
+    file.addEventListener('change', () => { const f = file.files[0]; file.value = ''; if (f) importFile(kind, body, f); });
+    const save = el('button', { class: 'btn btn-primary', text: S.dirty ? '儲存' : '已儲存', onclick: () => saveList(kind, body) });
+    save.disabled = !S.dirty && !S.legacy;
     body.appendChild(el('div', { class: 'admin-act wrap' }, [
-      el('button', { class: 'btn btn-outline', text: '＋ 新增型號', onclick: () => { MS.rows.unshift({ model: '', name: '', on: true, note: '', fresh: true }); MS.q = ''; MS.dirty = true; drawModels(body); } }),
+      el('button', { class: 'btn btn-outline', text: '＋ 新增一列', onclick: () => { S.rows.unshift(Object.assign(K.blank(), { fresh: true })); S.q = ''; S.dirty = true; drawList(kind, body); } }),
       el('button', { class: 'btn btn-outline', text: '匯入 CSV／Excel', onclick: () => file.click() }),
-      el('button', { class: 'btn btn-ghost', text: '匯出 CSV', onclick: exportModels }),
-      el('button', { class: 'btn btn-ghost', text: '重新整理', onclick: () => { if (!leaveModels()) return; MS.reload = true; body.textContent = ''; modelsTab(body); } }),
+      el('button', { class: 'btn btn-ghost', text: '匯出 CSV', onclick: () => exportList(kind) }),
+      el('button', { class: 'btn btn-ghost', text: '重新整理', onclick: () => { if (!leaveLists()) return; S.reload = true; listTab(kind, body); } }),
       file, save
     ]));
 
-    if (MS.imp) importPanel(body);
+    if (S.imp) importPanel(kind, body);
 
-    // 統計＋搜尋
-    const cnt = {}; MS.rows.forEach((r) => { const k = mkey(r.model); if (k) cnt[k] = (cnt[k] || 0) + 1; });
+    const cnt = {}; S.rows.forEach((r) => { const k = mkey(r.model); if (k) cnt[k] = (cnt[k] || 0) + 1; });
     const dups = Object.keys(cnt).filter((k) => cnt[k] > 1).length;
-    const on = MS.rows.filter((r) => r.on && r.model).length, eol = MS.rows.filter((r) => r.eol).length;
+    const stat = kind === 'models'
+      ? '啟用 ' + S.rows.filter((r) => r.on && r.model).length + '，停產自動隱藏 ' + S.rows.filter((r) => r.eol).length
+      : '有取代型號 ' + S.rows.filter((r) => r.replace).length;
     body.appendChild(el('p', { class: 'small' + (dups ? ' warn' : ' muted'), role: 'status', text:
-      MS.brand + '：共 ' + MS.rows.length + ' 個，啟用 ' + on + '，停產自動隱藏 ' + eol + (dups ? '｜⚠ 有 ' + dups + ' 個型號重複，請刪掉多的那列才能儲存' : '') + (MS.dirty ? '｜有修改還沒儲存' : '') }));
-    const q = el('input', { type: 'search', class: 'sv-q', value: MS.q, placeholder: '搜尋型號、品名、備註', maxlength: '60', 'aria-label': '搜尋型號清單', autocomplete: 'off' });
+      S.brand + '：共 ' + S.rows.length + ' ' + K.unit + '，' + stat + (dups ? '｜⚠ 有 ' + dups + ' 個型號重複，請刪掉多的那列才能儲存' : '') + (S.dirty ? '｜有修改還沒儲存' : '') }));
+    const q = el('input', { type: 'search', class: 'sv-q', value: S.q, placeholder: '搜尋' + K.cols.filter((c) => !c.check).map((c) => c.h).join('、'), maxlength: '60', 'aria-label': '搜尋' + K.title, autocomplete: 'off' });
     body.appendChild(q);
     const holder = el('div', { class: 'mtable-wrap' });
     body.appendChild(holder);
-    let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { MS.q = q.value; drawTable(holder, cnt, save); }, 150); });
-    drawTable(holder, cnt, save);
+    let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { S.q = q.value; drawTable(kind, body, holder, cnt, save); }, 150); });
+    drawTable(kind, body, holder, cnt, save);
   }
 
-  function drawTable(holder, cnt, save) {
-    const el = X().el;
+  function drawTable(kind, body, holder, cnt, save) {
+    const el = X().el, K = KINDS[kind], S = ST[kind];
     holder.textContent = '';
-    const toks = MS.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const list = MS.rows.filter((r) => r.fresh || !toks.length || toks.every((k) => (r.model + ' ' + r.name + ' ' + r.note).toLowerCase().indexOf(k) >= 0));
+    const toks = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const text = (r) => K.cols.filter((c) => !c.check).map((c) => r[c.k] || '').join(' ').toLowerCase();
+    const list = S.rows.filter((r) => r.fresh || !toks.length || toks.every((k) => text(r).indexOf(k) >= 0));
     const LIMIT = 300;
-    const mark = () => { if (!MS.dirty) { MS.dirty = true; save.disabled = false; save.textContent = '儲存'; } };
+    const mark = () => { if (!S.dirty) { S.dirty = true; save.disabled = false; save.textContent = '儲存'; } };
     const rows = list.slice(0, LIMIT).map((r) => {
-      const m = el('input', { value: r.model, maxlength: '60', class: 'mt-model', 'aria-label': '型號', placeholder: '型號（必填）' });
-      m.addEventListener('input', () => { r.model = m.value; mark(); });
-      const n = el('input', { value: r.name, maxlength: '120', 'aria-label': (r.model || '新型號') + ' 品名', placeholder: '品名' });
-      n.addEventListener('input', () => { r.name = n.value; mark(); });
-      const o = el('input', { type: 'checkbox', 'aria-label': (r.model || '新型號') + ' 啟用' }); o.checked = !!r.on;
-      o.addEventListener('change', () => { r.on = o.checked; mark(); });
-      const note = el('input', { value: r.note, maxlength: '200', 'aria-label': (r.model || '新型號') + ' 備註', placeholder: '備註' });
-      note.addEventListener('input', () => { r.note = note.value; mark(); });
-      const del = el('button', { class: 'mini', text: '✕', 'aria-label': '刪除 ' + (r.model || '這列'), onclick: () => { MS.rows.splice(MS.rows.indexOf(r), 1); mark(); drawModels(holder.parentNode); } });
+      const label = r.model || '新的一列';
+      const cells = K.cols.map((c, ci) => {
+        if (c.check) {
+          const o = el('input', { type: 'checkbox', 'aria-label': label + ' ' + c.h }); o.checked = !!r[c.k];
+          o.addEventListener('change', () => { r[c.k] = o.checked; mark(); });
+          return el('td', { class: 'c' }, [o]);
+        }
+        const i = el('input', { value: r[c.k] || '', maxlength: String(c.max), class: c.k === 'model' ? 'mt-model' : '', 'aria-label': (c.k === 'model' ? '' : label + ' ') + c.h, placeholder: c.ph || c.h + (c.req ? '（必填）' : '') });
+        i.addEventListener('input', () => { r[c.k] = i.value; mark(); });
+        if (c.k !== 'model') return el('td', {}, [i]);
+        const dup = r.model && cnt[mkey(r.model)] > 1;
+        return el('td', {}, [el('div', { class: 'mt-cell' }, [i,
+          r.eol ? el('span', { class: 'stag muted', text: '停產', title: '停產清單裡有，訂貨頁不顯示' }) : null,
+          dup ? el('span', { class: 'stag bad', text: '重複' }) : null])]);
+      });
+      const del = el('button', { class: 'mini', text: '✕', 'aria-label': '刪除 ' + label, onclick: () => { S.rows.splice(S.rows.indexOf(r), 1); mark(); drawList(kind, body); } });
       const dup = r.model && cnt[mkey(r.model)] > 1;
-      return el('tr', { class: (r.on ? '' : 'off') + (dup ? ' dup' : '') }, [
-        el('td', {}, [el('div', { class: 'mt-cell' }, [m, r.eol ? el('span', { class: 'stag muted', text: '停產', title: '停產清單裡有，訂貨頁不顯示' }) : null, dup ? el('span', { class: 'stag bad', text: '重複' }) : null])]),
-        el('td', {}, [n]), el('td', { class: 'c' }, [o]), el('td', {}, [note]), el('td', { class: 'c' }, [del])
-      ]);
+      return el('tr', { class: (r.on === false ? 'off' : '') + (dup ? ' dup' : '') }, cells.concat([el('td', { class: 'c' }, [del])]));
     });
-    holder.appendChild(el('table', { class: 'mtable' }, [
-      el('thead', {}, [el('tr', {}, ['型號', '品名', '啟用', '備註', ''].map((h) => el('th', { text: h })))]),
+    holder.appendChild(el('table', { class: 'mtable' + (kind === 'eol' ? ' wide' : '') }, [
+      el('thead', {}, [el('tr', {}, K.cols.map((c) => el('th', { text: c.h })).concat([el('th', { text: '' })]))]),
       el('tbody', {}, rows)
     ]));
-    if (list.length > LIMIT) holder.appendChild(el('p', { class: 'muted small', text: '還有 ' + (list.length - LIMIT) + ' 個沒顯示，請用搜尋縮小範圍。' }));
-    if (!list.length) holder.appendChild(el('p', { class: 'muted small', text: MS.rows.length ? '沒有符合的型號' : '還沒有型號，按「匯入 CSV／Excel」或「＋ 新增型號」開始。' }));
+    if (list.length > LIMIT) holder.appendChild(el('p', { class: 'muted small', text: '還有 ' + (list.length - LIMIT) + ' 列沒顯示，請用搜尋縮小範圍。' }));
+    if (!list.length) holder.appendChild(el('p', { class: 'muted small', text: S.rows.length ? '沒有符合的資料' : '還沒有資料，按「匯入 CSV／Excel」或「＋ 新增一列」開始。' }));
     const first = holder.querySelector('tr .mt-model');
-    if (MS.rows[0] && MS.rows[0].fresh && !MS.rows[0].model && first) first.focus();
+    if (S.rows[0] && S.rows[0].fresh && !S.rows[0].model && first) first.focus();
   }
 
-  async function saveModels(body) {
-    const rows = MS.rows.filter((r) => String(r.model).trim() || String(r.name).trim());
+  async function saveList(kind, body) {
+    const K = KINDS[kind], S = ST[kind];
+    const rows = S.rows.filter((r) => K.cols.some((c) => !c.check && String(r[c.k] || '').trim()));
     const blank = rows.filter((r) => !String(r.model).trim()).length;
     if (blank) { X().toast('有 ' + blank + ' 列沒填型號，請填好或刪掉'); return; }
+    if (kind === 'eol') {
+      const bad = rows.filter((r) => r.date && !/^\d{4}-\d{2}-\d{2}$/.test(normDate(r.date)));
+      if (bad.length) { X().toast('停產日期請寫成 2026-12-31：' + bad.slice(0, 3).map((r) => r.model).join('、')); return; }
+      rows.forEach((r) => { if (r.date) r.date = normDate(r.date); });
+    }
     try {
-      const r = await X().api('orders.modelsave', { brand: MS.brand, ver: MS.ver, src: MS.src || '', rows: rows.map((x) => ({ model: x.model, name: x.name, on: !!x.on, note: x.note })) });
-      MS = { brand: r.brand, brands: r.brands, rows: r.rows, ver: r.ver, legacy: r.legacy, dirty: false, q: MS.q, imp: null };
-      // 新增申請頁的型號跟著更新（不用重新讀）
-      I.models = I.models.filter((m) => m.brand !== r.brand).concat(r.rows.filter((x) => x.on && !x.eol).map((x) => ({ brand: r.brand, model: x.model, name: x.name })));
-      X().toast('已儲存 ' + r.rows.length + ' 個型號');
-      drawModels(body);
+      const r = await X().api(K.save, { brand: S.brand, ver: S.ver, src: S.src || '', rows: rows.map((x) => { const o = {}; K.cols.forEach((c) => { o[c.k] = c.check ? !!x[c.k] : String(x[c.k] || ''); }); return o; }) });
+      ST[kind] = { brand: r.brand, brands: r.brands, rows: r.rows, ver: r.ver, legacy: r.legacy, other: r.other || 0, dirty: false, q: S.q, imp: null };
+      if (kind === 'models') I.models = I.models.filter((m) => m.brand !== r.brand).concat(r.rows.filter((x) => x.on && !x.eol).map((x) => ({ brand: r.brand, model: x.model, name: x.name })));
+      if (kind === 'eol') {   // 停產的型號，新增申請頁馬上不顯示；型號清單下次打開重新讀（停產標記才會對）
+        const gone = {}; r.rows.forEach((x) => { gone[mkey(x.model)] = true; });
+        I.models = I.models.filter((m) => m.brand !== r.brand || !gone[mkey(m.model)]);
+        ST.models = null;
+      }
+      X().toast('已儲存 ' + r.rows.length + ' ' + K.unit);
+      drawList(kind, body);
     } catch (e) { X().toast(e.message); }
   }
 
-  function exportModels() {
+  function exportList(kind) {
+    const K = KINDS[kind], S = ST[kind];
     const esc = (v) => { let s = String(v == null ? '' : v); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-    const lines = [['型號', '品名', '啟用', '備註']].concat(MS.rows.map((r) => [r.model, r.name, r.on ? 'TRUE' : 'FALSE', r.note]));
+    const lines = [K.cols.map((c) => c.h)].concat(S.rows.map((r) => K.cols.map((c) => (c.check ? (r[c.k] ? 'TRUE' : 'FALSE') : r[c.k]))));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map((r) => r.map(esc).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-    a.download = '訂貨型號-' + MS.brand + '.csv';
+    a.download = K.file + '-' + S.brand + '.csv';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
 
-  /* 匯入：瀏覽器讀檔 → 對欄位 → 合併或取代到表格 → 使用者看過再按儲存 */
-
-  const COLS = [['model', '型號（必填）'], ['name', '品名'], ['desc', '品名空白或跟型號一樣時，改用'], ['on', '啟用'], ['note', '備註'], ['brand', '品牌（只匯入這個品牌的列）']];
-
-  function guessCols(head) {
-    const h = head.map((v) => String(v || '').replace(/\s+/g, '').toLowerCase());
-    const find = (re, not) => h.findIndex((x, i) => re.test(x) && (not || []).indexOf(i) < 0);
-    const m = {};
-    const sku = find(/^(sku|料號|partno|partnumber|part#|itemno|品號)/);
-    if (sku >= 0) { m.model = sku; m.name = find(/型號|品名|名稱|name|說明|description|desc/, [sku]); m.desc = find(/說明|description|desc/, [sku, m.name]); }
-    else { m.model = find(/型號|model/); m.name = find(/品名|名稱|name|說明|description|desc/, [m.model]); }
-    // 舊訂貨平台的「品名說明」欄：型號欄是中文名、品名說明多半空白，以名稱優先
-    m.on = find(/啟用|enable|active|上架/);
-    m.note = find(/備註|note|remark/);
-    m.brand = find(/^(品牌|brand)$/);
-    return m;
+  /** 2026/1/5、2026.01.05、Excel 日期序號 45678 → 2026-01-05 */
+  function normDate(v) {
+    const s = String(v || '').trim();
+    if (/^\d{5}(\.\d+)?$/.test(s)) { const d = new Date(Math.round((Number(s) - 25569) * 864e5)); return d.toISOString().slice(0, 10); }
+    const m = s.match(/^(\d{4})[\/.\-年](\d{1,2})[\/.\-月](\d{1,2})/);
+    if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+    return s;
   }
 
-  async function importFile(body, f) {
+  /* 匯入：瀏覽器讀檔 → 對欄位 → 合併或取代到表格 → 使用者看過再按儲存 */
+
+  async function importFile(kind, body, f) {
+    const K = KINDS[kind], S = ST[kind];
     let raw;
     try { raw = await window.GDSalesFile.rows(f); }
     catch (e) {
@@ -478,45 +563,54 @@
     for (let i = 0; i < Math.min(15, raw.length) && hr < 0; i++) if (raw[i].some((v) => /型號|料號|sku|model|品名/i.test(v))) hr = i;
     const width = Math.max.apply(null, raw.slice(0, 50).map((r) => r.length).concat([1]));
     const head = hr >= 0 ? raw[hr] : Array.from({ length: width }, (_, i) => '第 ' + (i + 1) + ' 欄');
-    let map = hr >= 0 ? guessCols(head) : {};
-    if (hr < 0) {   // 沒有標題列：猜舊平台格式（型號,SKU,說明,類別,啟用,品牌）或新格式（型號,品名,啟用,備註）
-      map = width >= 6 ? { model: 0, name: 3, note: 1, on: 4, brand: 5 } : { model: 0, name: 1, on: 2, note: 3 };
-    }
-    MS.imp = { file: f.name, head: head, data: raw.slice(hr + 1).filter((r) => r.some((v) => v !== '')), map: map, mode: 'merge' };
-    drawModels(body);
+    let map;
+    if (hr >= 0) {
+      const h = head.map((v) => String(v || '').replace(/[\s\u3000]+/g, '').toLowerCase());
+      map = K.guess(h, (re, not) => h.findIndex((x, i) => x && re.test(x) && (not || []).indexOf(i) < 0));
+    } else map = K.noHead(width);   // 沒有標題列：猜常見格式，使用者可以自己改
+    S.imp = { file: f.name, head: head, data: raw.slice(hr + 1).filter((r) => r.some((v) => v !== '')), map: map, mode: 'merge' };
+    drawList(kind, body);
   }
 
   const onVal = (v) => { const s = String(v).trim().toUpperCase(); return !(s === 'FALSE' || s === '否' || s === 'N' || s === 'NO' || s === '0' || s === '停用' || s === 'X'); };
 
-  function importRows() {
-    const p = MS.imp, m = p.map, g = (r, k) => (m[k] >= 0 && m[k] !== undefined ? String(r[m[k]] || '').trim() : '');
+  function importRows(kind) {
+    const K = KINDS[kind], S = ST[kind], p = S.imp, m = p.map;
+    const g = (r, k) => (m[k] >= 0 ? String(r[m[k]] || '').trim() : '');
     let skipBrand = 0, noModel = 0;
     const out = [];
     p.data.forEach((r) => {
       const b = g(r, 'brand');
-      if (b && b.toLowerCase() !== MS.brand.toLowerCase()) { skipBrand++; return; }
+      if (b && b.toLowerCase() !== S.brand.toLowerCase()) { skipBrand++; return; }
       const model = g(r, 'model').replace(/^'/, '').replace(/\s+/g, ' ').slice(0, 60);
-      if (!model) { noModel++; return; }
-      let name = g(r, 'name').replace(/\s*\((NEW|newish)\)/gi, '').trim();
-      if (!name || mkey(name) === mkey(model)) name = g(r, 'desc') || name;
-      out.push({ model: model, name: name.slice(0, 120), on: m.on >= 0 ? onVal(g(r, 'on')) : null, note: m.note >= 0 ? g(r, 'note').slice(0, 200) : null });
+      if (!model || /^(合計|總計|小計)$/.test(model)) { noModel++; return; }
+      const o = { model: model };
+      if (kind === 'models') {
+        let name = g(r, 'name').replace(/\s*\((NEW|newish)\)/gi, '').trim();
+        if (!name || mkey(name) === mkey(model)) name = g(r, 'desc') || name;
+        o.name = name.slice(0, 120); o.on = m.on >= 0 ? onVal(g(r, 'on')) : null; o.note = m.note >= 0 ? g(r, 'note').slice(0, 200) : null;
+      } else {
+        K.cols.forEach((c) => { if (c.k !== 'model') o[c.k] = m[c.k] >= 0 ? g(r, c.k).slice(0, c.max) : null; });
+        if (o.date) o.date = normDate(o.date);
+      }
+      out.push(o);
     });
     return { rows: out, skipBrand: skipBrand, noModel: noModel };
   }
 
-  function importPanel(body) {
-    const el = X().el, p = MS.imp;
+  function importPanel(kind, body) {
+    const el = X().el, K = KINDS[kind], S = ST[kind], p = S.imp;
     const box2 = el('div', { class: 'nrule imp' });
-    box2.appendChild(el('div', { class: 'nrule-top' }, [el('b', { text: '匯入「' + p.file + '」到 ' + MS.brand }), el('span', { class: 'muted small', text: '先對好欄位，看預覽沒問題再按「套用到表格」，最後按「儲存」。' })]));
+    box2.appendChild(el('div', { class: 'nrule-top' }, [el('b', { text: '匯入「' + p.file + '」到 ' + S.brand + ' ' + K.title }), el('span', { class: 'muted small', text: '先對好欄位，看預覽沒問題再按「套用到表格」，最後按「儲存」。' })]));
     const opts = [el('option', { value: '-1', text: '（沒有）' })].concat(p.head.map((h, i) => el('option', { value: String(i), text: (h || '第 ' + (i + 1) + ' 欄').slice(0, 30) })));
-    const sels = COLS.map((c) => {
+    const sels = K.imp.map((c) => {
       const s = el('select', { 'aria-label': c[1] + ' 對應哪一欄' }, opts.map((o) => o.cloneNode(true)));
       s.value = String(p.map[c[0]] >= 0 ? p.map[c[0]] : -1);
       s.addEventListener('change', () => { p.map[c[0]] = Number(s.value); preview(); });
       return el('label', { class: 'small fieldi' }, [c[1], s]);
     });
     box2.appendChild(el('div', { class: 'grid2' }, sels));
-    const modes = [['merge', '合併：同型號更新，新的加在最後，表格裡其他型號保留'], ['replace', '取代：整份換成檔案內容（檔案裡沒有的型號會刪掉）']].map((x) => {
+    const modes = [['merge', '合併：同型號更新，新的加在最後，表格裡其他資料保留'], ['replace', '取代：整份換成檔案內容（檔案裡沒有的會刪掉）']].map((x) => {
       const r = el('input', { type: 'radio', name: 'imp-mode', value: x[0] }); r.checked = p.mode === x[0];
       r.addEventListener('change', () => { p.mode = x[0]; preview(); });
       return el('label', { class: 'ck small' }, [r, x[1]]);
@@ -524,40 +618,41 @@
     box2.appendChild(el('div', { class: 'nrow col' }, modes));
     const pv = el('div', { class: 'small' }); box2.appendChild(pv);
     const go = el('button', { class: 'btn btn-primary', text: '套用到表格' });
-    box2.appendChild(el('div', { class: 'admin-act' }, [go, el('button', { class: 'btn btn-ghost', text: '取消匯入', onclick: () => { MS.imp = null; drawModels(body); } })]));
+    box2.appendChild(el('div', { class: 'admin-act' }, [go, el('button', { class: 'btn btn-ghost', text: '取消匯入', onclick: () => { S.imp = null; drawList(kind, body); } })]));
     body.appendChild(box2);
+    const show = (v, c) => (c.check ? (v === null ? '（不變）' : v ? '✓' : '—') : v === null || v === undefined ? '' : v);
 
     function preview() {
       pv.textContent = '';
       if (!(p.map.model >= 0)) { pv.appendChild(el('p', { class: 'warn', text: '請選「型號」是哪一欄' })); go.disabled = true; return; }
-      const r = importRows(); go.disabled = !r.rows.length;
-      const have = {}; MS.rows.forEach((x) => { have[mkey(x.model)] = true; });
+      const r = importRows(kind); go.disabled = !r.rows.length;
+      const have = {}; S.rows.forEach((x) => { have[mkey(x.model)] = true; });
       const fresh = r.rows.filter((x) => !have[mkey(x.model)]).length;
-      pv.appendChild(el('p', { text: '檔案可匯入 ' + r.rows.length + ' 個型號' + (p.mode === 'merge' ? '（新增 ' + fresh + '、更新 ' + (r.rows.length - fresh) + '）' : '（表格會換成這 ' + r.rows.length + ' 個）') +
-        (r.skipBrand ? '｜品牌不是 ' + MS.brand + ' 的 ' + r.skipBrand + ' 列略過' : '') + (r.noModel ? '｜沒有型號的 ' + r.noModel + ' 列略過' : '') }));
+      pv.appendChild(el('p', { text: '檔案可匯入 ' + r.rows.length + ' ' + K.unit + (p.mode === 'merge' ? '（新增 ' + fresh + '、更新 ' + (r.rows.length - fresh) + '）' : '（表格會換成這 ' + r.rows.length + ' ' + K.unit + '）') +
+        (r.skipBrand ? '｜品牌不是 ' + S.brand + ' 的 ' + r.skipBrand + ' 列略過' : '') + (r.noModel ? '｜沒有型號的 ' + r.noModel + ' 列略過' : '') }));
       pv.appendChild(el('div', { class: 'mtable-wrap' }, [el('table', { class: 'mtable mini' }, [
-        el('thead', {}, [el('tr', {}, ['型號', '品名', '啟用', '備註'].map((h) => el('th', { text: h })))]),
-        el('tbody', {}, r.rows.slice(0, 5).map((x) => el('tr', {}, [x.model, x.name, x.on === null ? '（不變）' : x.on ? '✓' : '—', x.note === null ? '' : x.note].map((v) => el('td', { text: v })))))
+        el('thead', {}, [el('tr', {}, K.cols.map((c) => el('th', { text: c.h })))]),
+        el('tbody', {}, r.rows.slice(0, 5).map((x) => el('tr', {}, K.cols.map((c) => el('td', { text: String(show(x[c.k], c)) })))))
       ])]));
     }
     go.addEventListener('click', () => {
-      const r = importRows();
+      const r = importRows(kind);
+      const fill = (x) => { const o = K.blank(); Object.keys(o).forEach((k) => { if (x[k] !== null && x[k] !== undefined) o[k] = x[k]; }); return o; };
       if (p.mode === 'replace') {
         const seen = {};
-        MS.rows = r.rows.filter((x) => { const k = mkey(x.model); if (seen[k]) return false; seen[k] = true; return true; })
-          .map((x) => ({ model: x.model, name: x.name, on: x.on === null ? true : x.on, note: x.note || '' }));
+        S.rows = r.rows.filter((x) => { const k = mkey(x.model); if (seen[k]) return false; seen[k] = true; return true; }).map(fill);
       } else {
-        const idx = {}; MS.rows.forEach((x) => { idx[mkey(x.model)] = x; });
+        const idx = {}; S.rows.forEach((x) => { idx[mkey(x.model)] = x; });
         r.rows.forEach((x) => {
           const k = mkey(x.model), cur = idx[k];
-          if (cur) { if (x.name) cur.name = x.name; if (x.on !== null) cur.on = x.on; if (x.note) cur.note = x.note; }
-          else { const n = { model: x.model, name: x.name, on: x.on === null ? true : x.on, note: x.note || '' }; MS.rows.push(n); idx[k] = n; }
+          if (cur) Object.keys(x).forEach((f) => { if (f !== 'model' && x[f] !== null && x[f] !== '' && x[f] !== undefined) cur[f] = x[f]; });
+          else { const n = fill(x); S.rows.push(n); idx[k] = n; }
         });
       }
-      MS.src = '匯入 ' + p.file;
-      MS.imp = null; MS.dirty = true; MS.q = '';
+      S.src = '匯入 ' + p.file;
+      S.imp = null; S.dirty = true; S.q = '';
       X().toast('已套用到表格，檢查沒問題後按「儲存」');
-      drawModels(body);
+      drawList(kind, body);
     });
     preview();
   }
@@ -575,7 +670,7 @@
         try {
           const r = await X().api('orders.modeladd', { brand: o.brand, model: x.model, name: '', from: o.id });
           X().toast(r.added ? '已加入 ' + o.brand + ' 型號清單，可到「型號清單」補品名' : '清單裡已經有 ' + x.model);
-          I.models.push({ brand: o.brand, model: x.model, name: '' }); MS = null; ev.target.remove();
+          I.models.push({ brand: o.brand, model: x.model, name: '' }); ST.models = null; ev.target.remove();
         } catch (e) { X().toast(e.message); ev.target.disabled = false; }
       }
     }))));
@@ -589,8 +684,8 @@
   }
 
   window.GDOrders = {
-    open(container, sub) { box = container; if (sub === 'new' || sub === 'mine' || sub === 'manage' || sub === 'models') tab = sub; load(!!sub); },
-    close() { const b = document.getElementById('sv-bar'); if (b) b.remove(); picked = {}; if (MS && MS.dirty) MS = null; },
-    dirty() { return !!(MS && MS.dirty); }
+    open(container, sub) { box = container; if (['new', 'mine', 'manage', 'models', 'eol'].indexOf(sub) >= 0) tab = sub; load(!!sub); },
+    close() { const b = document.getElementById('sv-bar'); if (b) b.remove(); picked = {}; Object.keys(ST).forEach((k) => { if (ST[k] && ST[k].dirty) ST[k] = null; }); },
+    dirty() { return anyDirty(); }
   };
 })();

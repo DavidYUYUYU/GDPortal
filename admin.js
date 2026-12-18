@@ -7,7 +7,7 @@
   let box = null, A = null, tab = 'users', q = '';
   const WD = ['', '週一', '週二', '週三', '週四', '週五', '週六', '週日'];
   const ROLE_CLS = { 管理者: 'info', PM: 'busy', 業務: 'ok', 檢視者: 'muted' };
-  const ROLE_DESC = { 業務: '一般業務：訂貨申請、查價、樣品、維修', PM: '可以處理訂貨申請（改狀態）', 管理者: '全部權限，含帳號與權限管理', 檢視者: '只能看，不能送單或修改' };
+  const ROLE_DESC = { 業務: '一般業務：訂貨申請、查價、樣品、維修', PM: '負責品牌的訂貨、型號清單、停產清單', 管理者: '全部權限，含帳號與權限管理', 檢視者: '只能看，不能送單或修改' };
 
   async function load() {
     const el = X().el;
@@ -39,13 +39,13 @@
     closeModal();
     box.textContent = '';
     box.appendChild(header());
-    const tabs = [['users', '帳號', A.users.filter((u) => u.on).length], ['perms', '區塊權限', 0], ['notify', '通知與排程', 0]];
+    const tabs = [['users', '帳號', A.users.filter((u) => u.on).length], ['perms', '區塊權限', 0], ['notify', '通知與排程', 0], ['site', '網站外觀', 0]];
     box.appendChild(el('div', { class: 'seg sv-tabs', role: 'tablist' }, tabs.map((t) =>
       el('button', { class: tab === t[0] ? 'on' : '', role: 'tab', 'aria-selected': String(tab === t[0]), onclick: () => { tab = t[0]; render(); } },
         [t[1] + (t[2] ? '（' + t[2] + '）' : '')]))));
     const body = el('div', { class: 'panel sv-body' });
     box.appendChild(body);
-    if (tab === 'users') usersTab(body); else if (tab === 'perms') permsTab(body); else notifyTab(body);
+    if (tab === 'users') usersTab(body); else if (tab === 'perms') permsTab(body); else if (tab === 'site') siteTab(body); else notifyTab(body);
   }
 
   /* ---------- 帳號 ---------- */
@@ -68,7 +68,7 @@
       L.forEach((u) => list.appendChild(el('div', { class: 'srow' }, [
         el('button', { class: 'srow-main', onclick: () => userForm(u) }, [
           el('b', { text: u.name || '（未填姓名）' }),
-          el('span', { class: 'muted small', text: u.email + (u.brands ? '｜可訂貨：' + u.brands : '') + '｜可用 ' + u.sections.length + ' 個區塊' })
+          el('span', { class: 'muted small', text: u.email + (u.pmOf && u.pmOf.length ? '｜訂貨 PM：' + u.pmOf.join('、') : '') + (u.brands ? '｜可訂貨：' + u.brands : '') + '｜可用 ' + u.sections.length + ' 個區塊' })
         ]),
         tag(u.role || '未設定', ROLE_CLS[u.role]),
         u.on ? null : tag('停用', 'bad')
@@ -92,12 +92,26 @@
     const role = el('select', { id: 'au-role' }, A.roles.map((r) => el('option', { value: r, text: r + '　— ' + ROLE_DESC[r] })));
     role.value = u ? (A.roles.indexOf(u.role) >= 0 ? u.role : '業務') : '業務';
     const on = el('input', { type: 'checkbox', id: 'au-on' }); on.checked = u ? u.on : true;
+    // 負責訂貨品牌：勾了就等於把他的 Email 填進「通知設定 → 品牌與訂貨 PM」
+    const mine = u ? (u.pmOf || []) : [];
+    const pmCks = (A.orderBrands || []).map((b) => {
+      const c = el('input', { type: 'checkbox', 'aria-label': '負責 ' + b.brand }); c.checked = mine.indexOf(b.brand) >= 0;
+      return [b.brand, c, el('label', { class: 'ck' }, [c, b.brand + (b.on ? '' : '（停用中）')])];
+    });
+    const pmBox = el('div', { class: 'field' }, [
+      el('div', { class: 'label', text: '負責訂貨的品牌（訂貨 PM）' }),
+      pmCks.length ? el('div', { class: 'nrow' }, pmCks.map((x) => x[2])) : el('p', { class: 'muted small', text: '還沒有訂貨品牌，請到「業務訂貨 → 通知設定」新增。' }),
+      el('p', { class: 'muted small', text: '勾選＝這個人是該品牌的訂貨 PM：會收到該品牌的新申請／急件通知，可以處理訂單、管理型號清單與停產清單。等同「通知設定 → 品牌與訂貨 PM」填他的 Email，兩邊會同步。' })
+    ]);
+    const syncPm = () => { pmBox.hidden = !(role.value === 'PM' || role.value === '管理者'); };
+    role.addEventListener('change', syncPm); syncPm();
     const kids = [
       field('Google 帳號 Email *', inp('au-email', u ? u.email : '', { type: 'email', autocomplete: 'off', autocapitalize: 'off', readonly: u ? true : null, placeholder: 'name@gmail.com' }),
         isNew ? '要跟他登入用的 Google 帳號一模一樣' : 'Email 不能改；換帳號請新增一筆，舊的停用'),
       field('姓名', inp('au-name', u ? u.name : '', { maxlength: '40', placeholder: '首頁會顯示「午安，姓名」' })),
       field('角色', role),
       field('可訂貨品牌', inp('au-brands', u ? u.brands : '', { maxlength: '200', placeholder: '空白＝全部，例如 Shure,ifi' })),
+      pmBox,
       field('備註', inp('au-note', u ? u.note : '', { maxlength: '200' })),
       el('label', { class: 'ck', for: 'au-on' }, [on, '啟用（取消勾選＝停用，馬上不能登入）'])
     ];
@@ -109,7 +123,8 @@
     kids.push(el('div', { class: 'mact' }, [
       el('button', { class: 'btn btn-ghost', text: '取消', onclick: closeModal }),
       el('button', { class: 'btn btn-primary', text: isNew ? '新增' : '儲存', onclick: async (e) => {
-        const d = { isNew: isNew, email: v('au-email'), name: v('au-name'), role: role.value, brands: v('au-brands'), note: v('au-note'), on: on.checked };
+        const d = { isNew: isNew, email: v('au-email'), name: v('au-name'), role: role.value, brands: v('au-brands'), note: v('au-note'), on: on.checked , pmBrands: pmBox.hidden ? [] : pmCks.filter((x) => x[1].checked).map((x) => x[0]) };
+        if (pmBox.hidden && mine.length && !window.confirm('角色改成「' + role.value + '」會把他從 ' + mine.join('、') + ' 的訂貨 PM 拿掉，確定？')) return;
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) { X().toast('Email 格式不對'); return; }
         if (u && u.on && !d.on && !window.confirm('停用 ' + (u.name || u.email) + '？停用後馬上不能登入。')) return;
         e.target.disabled = true;
@@ -118,6 +133,81 @@
       } })
     ]));
     modal(isNew ? '新增帳號' : (u.name || u.email), kids);
+  }
+
+  /* ---------- 網站外觀：左上角名稱、副標、Logo ---------- */
+
+  async function siteTab(body) {
+    const el = X().el;
+    body.appendChild(el('p', { class: 'muted small', text: '載入中…' }));
+    let S;
+    try { S = await X().api('admin.site'); } catch (e) { body.textContent = '讀取失敗：' + e.message; return; }
+    body.textContent = '';
+    body.appendChild(el('p', { class: 'muted small', text: '改左上角的名稱和圖片，所有人重新整理後就會看到（登入畫面也會換）。圖片會自動縮成 128×128，存在試算表，不用另外放雲端。' }));
+    let logo = S.logo || '';
+    const name = el('input', { value: S.name, maxlength: '30', id: 'st-name' });
+    const sub = el('input', { value: S.sub, maxlength: '40', id: 'st-sub' });
+    const mark = el('span', { class: 'logo-mark' });
+    const pb = el('b'), ps = el('small');
+    const prev = el('div', { class: 'site-prev' }, [el('span', { class: 'logo' }, [mark, el('span', { class: 'logo-text' }, [pb, ps])])]);
+    function draw() {
+      mark.textContent = ''; mark.classList.toggle('img', !!logo);
+      if (logo) mark.appendChild(el('img', { src: logo, alt: '' }));
+      else mark.textContent = ((name.value || 'GD').match(/[A-Za-z0-9]+|[^\sA-Za-z0-9]/g) || ['GD'])[0].slice(0, 2).toUpperCase();
+      pb.textContent = name.value || 'GD audio'; ps.textContent = sub.value;
+    }
+    name.addEventListener('input', draw); sub.addEventListener('input', draw);
+    const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml', hidden: true, 'aria-label': '選擇 Logo 圖片' });
+    file.addEventListener('change', async () => {
+      const f = file.files[0]; file.value = '';
+      if (!f) return;
+      if (f.size > 5 * 1024 * 1024) { X().toast('圖片超過 5MB，請換小一點的'); return; }
+      try { logo = await shrink(f); draw(); X().toast('已換上預覽，按「儲存」才會生效'); }
+      catch (e) { X().toast('讀不了這張圖：' + e.message); }
+    });
+    body.appendChild(el('div', { class: 'label', text: '預覽' }));
+    body.appendChild(prev);
+    body.appendChild(el('div', { class: 'admin-act' }, [
+      el('button', { class: 'btn btn-outline', text: '上傳 Logo 圖片', onclick: () => file.click() }),
+      el('button', { class: 'btn btn-ghost', text: '改回文字 Logo', onclick: () => { logo = ''; draw(); } }), file
+    ]));
+    body.appendChild(el('p', { class: 'muted small', text: '建議用正方形、背景透明的 PNG。沒有圖片時，會用名稱的前兩個字母當 Logo。' }));
+    body.appendChild(field('網站名稱', name, '左上角粗體那行，例如 GD audio'));
+    body.appendChild(field('副標', sub, '名稱下面那行小字，例如 業務總入口'));
+    const save = el('button', { class: 'btn btn-primary big', text: '儲存' });
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        const r = await X().api('admin.siteSave', { name: name.value.trim(), sub: sub.value.trim(), logo: logo });
+        X().applySite(r); X().toast('已儲存，其他人重新整理後就會看到');
+      } catch (e) { X().toast(e.message); }
+      save.disabled = false;
+    });
+    body.appendChild(save);
+    draw();
+  }
+
+  /** 圖片縮成 128×128（等比例置中，透明背景），先試 PNG，太大改 WebP */
+  function shrink(f) {
+    return new Promise((ok, bad) => {
+      const img = new Image(), rd = new FileReader();   // 用 data URL（網頁的安全設定不允許 blob: 圖片）
+      img.onload = () => {
+        const N = 128, c = document.createElement('canvas'); c.width = N; c.height = N;
+        const k = Math.min(N / (img.naturalWidth || N), N / (img.naturalHeight || N));
+        const w = Math.round((img.naturalWidth || N) * k), h = Math.round((img.naturalHeight || N) * k);
+        const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+        g.drawImage(img, (N - w) / 2, (N - h) / 2, w, h);
+        let out = c.toDataURL('image/png');
+        if (out.length > 40000) out = c.toDataURL('image/webp', 0.85);
+        if (!/^data:image\/(png|webp)/.test(out) || out.length > 40000) out = c.toDataURL('image/jpeg', 0.85);
+        if (out.length > 45000) { bad(new Error('壓縮後還是太大')); return; }
+        ok(out);
+      };
+      img.onerror = () => bad(new Error('不是可以開的圖片'));
+      rd.onload = () => { img.src = rd.result; };
+      rd.onerror = () => bad(new Error('讀檔失敗'));
+      rd.readAsDataURL(f);
+    });
   }
 
   /* ---------- 區塊權限 ---------- */

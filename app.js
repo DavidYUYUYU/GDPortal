@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v1.3.0
+/* GD 業務總入口 前端 v1.4.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -125,8 +125,29 @@
       return x.d;
     } catch (e) { return null; }
   }
+  /** 左上角名稱、副標、Logo（管理者在「帳號與權限 → 網站外觀」改）。登入前用上次存的，登入後用最新的。 */
+  const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+  function applySite(s) {
+    s = s || {};
+    const name = String(s.name || 'GD audio').slice(0, 30), sub = String(s.sub || '業務總入口').slice(0, 40);
+    const logo = LOGO_RE.test(s.logo || '') ? s.logo : '';
+    document.querySelectorAll('.logo').forEach((l) => {
+      const mark = l.querySelector('.logo-mark'), b = l.querySelector('.logo-text b'), sm = l.querySelector('.logo-text small');
+      if (mark) {
+        mark.textContent = '';
+        mark.classList.toggle('img', !!logo);
+        if (logo) mark.appendChild(el('img', { src: logo, alt: '' }));
+        else mark.textContent = (name.match(/[A-Za-z0-9]+|[^\sA-Za-z0-9]/g) || ['GD'])[0].slice(0, 2).toUpperCase();
+      }
+      if (b) b.textContent = name;
+      if (sm) sm.textContent = sub;
+    });
+    document.title = name + ' ' + sub;
+    try { localStorage.setItem('gd_site', JSON.stringify({ name: name, sub: sub, logo: logo })); } catch (e) { /* 存不了就算了 */ }
+  }
   function applyD(d, doRoute) {
     D = d;
+    if (D.site) applySite(D.site);
     if (D.prefs) prefs = Object.assign(prefs, D.prefs);
     if (prefs.openMode === 'expand') prefs.collapsed = {};
     if (prefs.openMode === 'collapse') { prefs.collapsed = {}; D.sections.forEach((s) => { prefs.collapsed[s.id] = true; }); }
@@ -402,7 +423,7 @@
   let P = null, priceLoading = null;
   function loadPrices() {
     if (P) return Promise.resolve(P);
-    if (!priceLoading) priceLoading = api('price.list').then((d) => { P = d; return d; }).finally(() => { priceLoading = null; });
+    if (!priceLoading) priceLoading = api('price.list').then((d) => { P = d; P.loadedAt = Date.now(); return d; }).finally(() => { priceLoading = null; });
     return priceLoading;
   }
 
@@ -810,7 +831,7 @@
   function route() {
     // 型號清單有沒存的修改：離開訂貨頁前先問，取消就回到原頁
     if (window.GDOrders && window.GDOrders.dirty && window.GDOrders.dirty() && !/^#orders/.test(location.hash) &&
-        !window.confirm('型號清單有修改還沒儲存，確定要離開？（修改會不見）')) { history.replaceState(null, '', lastHash || '#orders/models'); return; }
+        !window.confirm('清單有修改還沒儲存，確定要離開？（修改會不見）')) { history.replaceState(null, '', lastHash || '#orders/models'); return; }
     lastHash = location.hash;
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
@@ -870,8 +891,8 @@
   }
   window.addEventListener('beforeunload', (e) => { if (Object.keys(stores).some((k) => stores[k].dirty())) { Object.keys(stores).forEach((k) => stores[k].flush()); e.preventDefault(); e.returnValue = ''; } });
 
-  window.GDX = { api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
-    loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; } };
+  window.GDX = { applySite: applySite, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
+    loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; }, isAdmin: () => !!(D && D.me.role === '管理者') };
 
-  document.addEventListener('DOMContentLoaded', () => { bind(); initGsi(); });
+  document.addEventListener('DOMContentLoaded', () => { try { const s = JSON.parse(localStorage.getItem('gd_site') || 'null'); if (s) applySite(s); } catch (e) { /* 沒存過 */ } bind(); initGsi(); });
 })();
