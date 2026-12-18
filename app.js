@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v1.6.1
+/* GD 業務總入口 前端 v1.6.2
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -283,8 +283,7 @@
     $('me-name').textContent = D.me.name;
     $('me-role').textContent = D.me.role;
     $('me-avatar').textContent = (D.me.name || '?').slice(0, 2).toUpperCase();
-    $('btn-order').hidden = !D.sections.some((s) => s.id === 'core');
-    $('btn-order').href = '#orders/new';
+    const bo = $('btn-order'); if (bo) bo.remove();   // 首頁不放新增訂貨按鈕（從訂貨區塊進去）
     const tk = D.timing ? Object.keys(D.timing) : [];
     // 伺服器的計時是累計的：最後一個數字＝伺服器總共花的時間；總等待＝從送出到收到（含網路和 Apps Script 啟動）
     const srv = tk.length ? D.timing[tk[tk.length - 1]] : 0;

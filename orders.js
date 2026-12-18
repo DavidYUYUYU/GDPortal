@@ -52,6 +52,7 @@
     if (I.canManage || I.isViewer) tabs.push(['manage', I.isViewer ? '全部申請' : '管理', toHandle]);
     if (I.canModels) { tabs.push(['models', '型號清單', 0]); tabs.push(['eol', '停產清單', 0]); }
     if (I.isAdmin) tabs.push(['notify', '通知設定', 0]);
+    tabs.push(['help', '使用說明', 0]);
     box.appendChild(el('div', { class: 'seg sv-tabs', role: 'tablist' }, tabs.map((t) =>
       el('button', { class: tab === t[0] ? 'on' : '', role: 'tab', 'aria-selected': String(tab === t[0]), onclick: () => { if (t[0] !== tab && (tab === 'models' || tab === 'eol') && !leaveLists()) return; tab = t[0]; render(); } },
         [t[1] + (t[2] ? '（' + t[2] + '）' : '')]))));
@@ -62,6 +63,7 @@
     if (tab === 'mine') listOrders(body, mine, 'mine');
     if (tab === 'manage') manageTab(body);
     if ((tab === 'models' || tab === 'eol') && I.canModels) listTab(tab, body);
+    if (tab === 'help') helpTab(body);
     if (tab === 'notify' && I.isAdmin) notifyTab(body);
   }
 
@@ -278,6 +280,7 @@
     const act = [];
     if (o.late && mode === 'mine') act.push(el('a', { class: 'copy line', href: lineLink(o), target: '_blank', rel: 'noopener noreferrer', text: 'LINE 追蹤' }));
     if (mode === 'mine' && o.mine && o.status === '已登記') act.push(el('button', { class: 'copy', text: '取消申請', onclick: () => cancel(o) }));
+    if (mode === 'manage' && o.canEdit && o.status !== '已取消') act.push(el('button', { class: 'copy', text: '填下訂數量', onclick: (e) => qtyForm(o, e.target) }));
     if (mode === 'manage' && o.canEdit && o.status !== '已取消' && o.status !== '已到貨') act.push(el('button', { class: 'copy', text: '取消此單', onclick: () => cancel(o) }));
     return el('div', { class: 'ocard' + (o.late ? ' late' : '') + (o.urgent && o.status === '已登記' ? ' urg' : '') }, [
       el('div', { class: 'ocard-top' }, [
@@ -287,7 +290,7 @@
         o.urgent ? el('span', { class: 'stag bad', text: '急件' }) : null,
         o.status === '已取消' ? el('span', { class: 'stag muted', text: '已取消' }) : null
       ]),
-      el('div', { class: 'small', text: o.items.map((x) => x.model + ' × ' + x.qty).join('、') }),
+      el('div', { class: 'small', text: o.items.map((x) => x.model + ' × ' + x.qty + (x.ordered !== null && x.ordered !== undefined ? (x.ordered === x.qty ? '（已下訂）' : '（實際下訂 ' + x.ordered + '）') : '')).join('、') }),
       o.status !== '已取消' ? progress(o) : null,
       el('div', { class: 'small' + (o.late ? ' warn' : ' muted'), text: [
         o.need ? '需求日 ' + o.need : '', o.sl ? 'Schedule Line ' + o.sl : '', o.eta ? '預計到台 ' + o.eta : '',
@@ -335,6 +338,25 @@
     }
     if (msgs && last && last.type === '留言') d.classList.add('has-new');
     return d;
+  }
+
+  /** PM：跟原廠實際下訂幾台（每個品項；預設＝申請數量） */
+  function qtyForm(o, btn) {
+    const el = X().el;
+    const card = btn.closest('.ocard');
+    const old = card.querySelector('.qtyf'); if (old) { old.remove(); return; }
+    const ins = o.items.map((x) => { const i = el('input', { type: 'number', min: '0', max: '9999', inputmode: 'numeric', class: 'qty', 'aria-label': x.model + ' 實際下訂數量' }); i.value = String(x.ordered !== null && x.ordered !== undefined ? x.ordered : x.qty); return [x, i]; });
+    const save = el('button', { class: 'btn btn-primary', text: '儲存下訂數量' });
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        await X().api('orders.qty', { id: o.id, items: ins.map((p) => ({ model: p[0].model, ordered: p[1].value })) });
+        X().toast('已記錄；數量跟申請不同會通知申請人'); load(true);
+      } catch (e) { X().toast(e.message); save.disabled = false; }
+    });
+    card.appendChild(el('div', { class: 'qtyf nrule' }, [el('p', { class: 'small muted', text: '填你實際跟原廠下訂的數量（預設＝業務申請的數量）。跟申請不同時會自動通知業務，並記在時間軸。' })]
+      .concat(ins.map((p) => el('div', { class: 'item' }, [el('div', { class: 'item-m' }, [el('b', { text: p[0].model }), el('span', { class: 'muted small', text: '申請 ' + p[0].qty })]), p[1]])))
+      .concat([el('div', { class: 'admin-act' }, [save])])));
   }
 
   function listOrders(body, list, mode) {
@@ -406,6 +428,76 @@
     } catch (e) { X().toast('匯出失敗：' + e.message); }
   }
 
+
+
+  /* ---------- 使用說明（依角色：業務、訂貨 PM、管理者、通知） ---------- */
+  function helpTab(body) {
+    const el = X().el;
+    const isPm = (I.pmBrands || []).length > 0 && !I.isViewer;
+    const sec = (title, open, kids) => { const d = el('details', { class: 'guide' }, [el('summary', { text: title })].concat(kids)); if (open) d.open = true; return d; };
+    const steps = (arr) => el('ol', { class: 'guide-steps' }, arr.map((x) => el('li', {}, [el('b', { text: x[0] }), el('span', { text: x[1] })])));
+    const p = (t) => el('p', { class: 'small', text: t });
+    body.appendChild(el('p', { class: 'muted small', text: '業務訂貨是「業務提出需求 → 品牌 PM 跟原廠下訂 → 填交期 → 到貨」的流程。下面依你的角色看就好，點標題展開。' }));
+
+    // 流程圖（文字版）
+    body.appendChild(el('div', { class: 'gflow' }, [
+      ['業務', '送出申請'], ['系統', '通知該品牌 PM'], ['PM', '跟原廠下訂、填數量'], ['PM', '填 Schedule Line → 算出預計到台'], ['PM', '到貨後改「已到貨」'], ['業務', '每一步都收到通知']
+    ].map((x, i) => el('div', { class: 'gflow-s' }, [el('span', { class: 'gflow-n', text: String(i + 1) }), el('small', { text: x[0] }), el('b', { text: x[1] })]))));
+
+    body.appendChild(sec('一般業務：怎麼申請、怎麼追進度', !isPm, [
+      steps([
+        ['選品牌', '「新增申請」最上面點品牌大區塊（每塊寫負責 PM）。可以混著訂：Shure 加完再點 ifi 加，前面的不會清掉。'],
+        ['加型號', '打型號搜尋，或點類別按鈕瀏覽，點一下加入；清單裡沒有的型號，點「直接加入」也可以（會標「清單外」）。用 − ＋ 調數量。'],
+        ['填需求資訊', '需求日＝客戶要的日期（選填，PM 會看這個排優先）；客戶或專案、備註選填。真的很急再勾「急件」，會立刻寄 Email 給 PM。'],
+        ['送出', '混了不同品牌會自動拆成幾張單，各自通知該品牌 PM。單號會顯示在畫面上。'],
+        ['追進度', '「我的申請」每張單有進度條（已登記 → 已通知訂貨 PM → 已下訂 → 已到貨）和預計到台日。點「進度與留言」看完整時間軸。'],
+        ['問 PM', '在「進度與留言」底下打字送出，PM 會收到通知；PM 回覆你也會收到。'],
+        ['趕不上需求日', '預計到台晚於需求日，卡片會變紅並出現「LINE 追蹤」，可以直接用 LINE 問。'],
+        ['取消', 'PM 還沒處理（已登記）前可以自己按「取消申請」；之後要取消請在留言跟 PM 說。']
+      ])
+    ]));
+
+    body.appendChild(sec('訂貨 PM：收到通知後怎麼處理', isPm, [
+      steps([
+        ['收到通知', '業務送單後，你會在總入口右上角 🔔 看到紅色數字（App 通知）；急件同時會寄 Email。點通知就會跳到「管理」。'],
+        ['看待處理', '「管理」分頁上方點「待處理」，只會看到你負責品牌的單；急件有紅色標籤。'],
+        ['通知原廠／下訂', '勾選要處理的單（可以一次勾多張），下方出現操作列：狀態選「已通知訂貨 PM」或「已下訂」，按「套用」。系統自動記下時間並通知業務。'],
+        ['填實際下訂數量', '原廠只給部分、或你調整了數量：在那張單按「填下訂數量」，輸入實際跟原廠訂的台數，按「儲存下訂數量」。跟申請不同會自動通知業務，卡片顯示「實際下訂 2」。'],
+        ['填交期（到貨時間）', '原廠回 Schedule Line 後：勾選單 → 狀態選「已下訂」→ 操作列的 Schedule Line 填日期 → 套用。系統自動加「到台天數」（系統設定，預設 14 天）算出「預計到台日」，業務馬上看得到；晚於需求日會標紅提醒。交期改了就再填一次。'],
+        ['回覆業務', '在單上的「進度與留言」打字回覆（例如原廠缺貨、改替代型號），業務會收到通知。'],
+        ['到貨', '貨到台灣後勾選單 → 狀態選「已到貨」→ 套用，業務會收到通知，單子就結案。'],
+        ['取消', '原廠停產或業務不要了：按「取消此單」並寫原因，業務會收到通知。'],
+        ['型號與停產', '「型號清單」管理業務能選哪些型號（可以匯入 CSV）；「停產清單」裡的型號，業務選型號時會自動隱藏。'],
+        ['匯出與週報', '「管理」可以匯出 CSV；每週五系統會自動寄週報 Excel（設定在「帳號與權限 → 通知與排程」）。']
+      ])
+    ]));
+
+    body.appendChild(sec('通知會出現在哪裡？', false, [
+      el('table', { class: 'gtable' }, [el('thead', {}, [el('tr', {}, ['事件', '誰收到', '總入口 🔔', 'Email'].map((h) => el('th', { text: h })))]),
+        el('tbody', {}, [
+          ['業務送出一般申請', '該品牌 PM', '✓', '預設不寄（可打開）'],
+          ['業務送出急件', '該品牌 PM', '✓', '✓'],
+          ['PM 改狀態、填交期、取消', '申請的業務', '✓', '預設不寄（可打開）'],
+          ['下訂數量跟申請不同', '申請的業務', '✓', '依「狀態更新」設定'],
+          ['業務留言', '該品牌 PM', '✓', '依「新申請」設定'],
+          ['PM 回覆', '申請的業務', '✓', '依「狀態更新」設定'],
+          ['每週週報', 'PM、相關業務、週報收件人', '', '✓（附 Excel）']
+        ].map((r) => el('tr', {}, r.map((c) => el('td', { text: c })))))]),
+      p('🔔 在每一頁的右上角，有新通知會出現紅色數字（網頁開著時每 3 分鐘自動檢查一次）；點開可以看全部、全部標已讀，點一則會跳到對應頁面（PM 到「管理」、業務到「我的申請」）。'),
+      p('想在手機上即時收到：請管理者到「帳號與權限 → 通知與排程」，把「新申請」（給 PM）或「狀態更新」（給業務）的 Email 打開，信會寄到登入用的 Google 信箱。手機瀏覽器開總入口後「加入主畫面」，之後從主畫面一鍵就能打開。'),
+      p('誰是 PM：管理者在「帳號與權限 → 帳號」編輯該同事，角色選 PM 並勾「負責訂貨的品牌」；或在「通知設定 → 品牌與訂貨 PM」填 Email。兩邊是同一份資料。')
+    ]));
+
+    if (I.isAdmin) body.appendChild(sec('管理者：第一次設定', false, [
+      steps([
+        ['品牌與 PM', '「通知設定 → 品牌與訂貨 PM」新增品牌、填 PM 的 Google Email、勾啟用。'],
+        ['型號', '「型號清單」先選品牌，再匯入 CSV（例如 訂貨型號-Shure.csv）。'],
+        ['到台天數', '系統設定「到台天數」＝Schedule Line 之後幾天到台灣（預設 14）。'],
+        ['通知方式', '「帳號與權限 → 通知與排程」決定每種事件要不要 App 通知、要不要寄信、週報幾點寄。'],
+        ['同事帳號', '新同事登入後可以自己送「加入申請」，你在「帳號與權限 → 加入申請」核准。']
+      ])
+    ]));
+  }
 
   /* ---------- 型號清單、停產清單（訂貨 PM 管自己的品牌；管理者全部） ----------
    * 兩種清單共用同一套：表格編輯、匯入 CSV／Excel（對欄位＋預覽）、匯出、儲存。
@@ -812,7 +904,7 @@
   }
 
   window.GDOrders = {
-    open(container, sub) { box = container; if (['new', 'mine', 'manage', 'models', 'eol'].indexOf(sub) >= 0) tab = sub; load(!!sub); },
+    open(container, sub) { box = container; if (['new', 'mine', 'manage', 'models', 'eol', 'help'].indexOf(sub) >= 0) tab = sub; load(!!sub); },
     close() { const b = document.getElementById('sv-bar'); if (b) b.remove(); picked = {}; Object.keys(ST).forEach((k) => { if (ST[k] && ST[k].dirty) ST[k] = null; }); },
     dirty() { return anyDirty(); }
   };
