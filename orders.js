@@ -445,8 +445,9 @@
       body.textContent = '';
       body.appendChild(el('p', { class: 'muted small', text: '載入' + K.title + '…' }));
       try {
+        const picked = !!brand || !!(S && S.picked);
         const r = await X().api(K.list, { brand: brand || (S && S.brand) || '' });
-        ST[kind] = S = { brand: r.brand, brands: r.brands, rows: r.rows, ver: r.ver, legacy: r.legacy, other: r.other || 0, cfg: r.cfg || null, dirty: false, q: '', imp: null };
+        ST[kind] = S = { brand: r.brand, brands: r.brands, rows: r.rows, ver: r.ver, legacy: r.legacy, other: r.other || 0, cfg: r.cfg || null, dirty: false, q: '', imp: null, picked: picked || r.brands.length <= 1 };
       } catch (e) { body.textContent = ''; body.appendChild(el('p', { class: 'warn', text: '讀取失敗：' + e.message })); return; }
     }
     if (tab !== kind) return;
@@ -456,13 +457,22 @@
   function drawList(kind, body) {
     const el = X().el, K = KINDS[kind], S = ST[kind];
     body.textContent = '';
+    // 第一步：先選品牌（只有一個品牌就直接進去）
+    if (!S.picked) {
+      body.appendChild(el('p', { text: '要管理哪個品牌的' + K.title + '？' }));
+      const n = (b) => (kind === 'models' ? I.models.filter((m) => m.brand === b).length : 0);
+      body.appendChild(el('div', { class: 'bpick' }, S.brands.map((b) => el('button', { onclick: () => listTab(kind, body, b) }, [
+        el('b', { text: b }), el('span', { class: 'muted small', text: kind === 'models' ? '訂貨頁目前有 ' + n(b) + ' 個型號' : '停產-' + b }),
+        el('span', { class: 'small', text: '進入 ' + b + ' ' + K.title + ' →' })]))));
+      body.appendChild(helpBox(K.help, false));
+      return;
+    }
+    // 第二步：這個品牌的清單
+    body.appendChild(el('div', { class: 'lhead' }, [
+      S.brands.length > 1 ? el('button', { class: 'btn btn-outline', text: '← 換品牌', onclick: () => { if (!leaveLists()) return; S.picked = false; S.imp = null; drawList(kind, body); } }) : null,
+      el('h2', { text: S.brand + ' ' + K.title })]));
     body.appendChild(el('p', { class: 'muted small', text: K.intro }));
     body.appendChild(helpBox(K.help, !S.rows.length));
-
-    if (S.brands.length > 1) body.appendChild(el('div', { class: 'chips' }, S.brands.map((b) => el('button', {
-      class: 'chip' + (S.brand === b ? ' on' : ''), text: b,
-      onclick: () => { if (b === S.brand || !leaveLists()) return; listTab(kind, body, b); }
-    }))));
     if (kind === 'models' && S.cfg) {
       const cks = [['name', '品名'], ['cat', '類別'], ['note', '備註']].map((f) => {
         const c = el('input', { type: 'checkbox', 'aria-label': S.brand + ' 顯示' + f[1] }); c.checked = S.cfg[f[0]] !== false;
@@ -492,7 +502,7 @@
     save.disabled = !S.dirty && !S.legacy;
     body.appendChild(el('div', { class: 'admin-act wrap' }, [
       el('button', { class: 'btn btn-outline', text: '＋ 新增一列', onclick: () => { S.rows.unshift(Object.assign(K.blank(), { fresh: true })); S.q = ''; S.dirty = true; drawList(kind, body); } }),
-      el('button', { class: 'btn btn-outline', text: '匯入 CSV／Excel', onclick: () => file.click() }),
+      el('button', { class: 'btn btn-outline', text: '匯入到 ' + S.brand, onclick: () => file.click() }),
       el('button', { class: 'btn btn-ghost', text: '匯出 CSV', onclick: () => exportList(kind) }),
       el('button', { class: 'btn btn-ghost', text: '重新整理', onclick: () => { if (!leaveLists()) return; S.reload = true; listTab(kind, body); } }),
       file, save
@@ -549,7 +559,7 @@
       el('tbody', {}, rows)
     ]));
     if (list.length > LIMIT) holder.appendChild(el('p', { class: 'muted small', text: '還有 ' + (list.length - LIMIT) + ' 列沒顯示，請用搜尋縮小範圍。' }));
-    if (!list.length) holder.appendChild(el('p', { class: 'muted small', text: S.rows.length ? '沒有符合的資料' : '還沒有資料，按「匯入 CSV／Excel」或「＋ 新增一列」開始。' }));
+    if (!list.length) holder.appendChild(el('p', { class: 'muted small', text: S.rows.length ? '沒有符合的資料' : '還沒有資料，按「匯入到 ' + S.brand + '」或「＋ 新增一列」開始。' }));
     const first = holder.querySelector('tr .mt-model');
     if (S.rows[0] && S.rows[0].fresh && !S.rows[0].model && first) first.focus();
   }
@@ -566,7 +576,7 @@
     }
     try {
       const r = await X().api(K.save, { brand: S.brand, ver: S.ver, src: S.src || '', rows: rows.map((x) => { const o = {}; K.cols.forEach((c) => { o[c.k] = c.check ? !!x[c.k] : String(x[c.k] || ''); }); return o; }) });
-      ST[kind] = { brand: r.brand, brands: r.brands, rows: r.rows, ver: r.ver, legacy: r.legacy, other: r.other || 0, cfg: r.cfg || S.cfg, dirty: false, q: S.q, imp: null };
+      ST[kind] = { brand: r.brand, brands: r.brands, rows: r.rows, ver: r.ver, legacy: r.legacy, other: r.other || 0, cfg: r.cfg || S.cfg, dirty: false, q: S.q, imp: null, picked: true };
       if (kind === 'models') I.models = I.models.filter((m) => m.brand !== r.brand).concat(r.rows.filter((x) => x.on && !x.eol).map((x) => ({ brand: r.brand, model: x.model, name: x.name, cat: x.cat || '' })));
       if (kind === 'eol') {   // 停產的型號，新增申請頁馬上不顯示；型號清單下次打開重新讀（停產標記才會對）
         const gone = {}; r.rows.forEach((x) => { gone[mkey(x.model)] = true; });
@@ -607,7 +617,7 @@
     if (other && fn.indexOf(ST[kind].brand.toLowerCase()) < 0) {
       if (window.confirm('檔名「' + f.name + '」看起來是 ' + other + ' 的清單，你現在在 ' + ST[kind].brand + '。\n\n按「確定」＝切到 ' + other + ' 再匯入\n按「取消」＝照樣匯入到 ' + ST[kind].brand)) {
         if (!leaveLists()) return;
-        await listTab(kind, body, other);
+        await listTab(kind, body, other);   // 會進到那個品牌的清單
       }
     }
     const K = KINDS[kind], S = ST[kind];

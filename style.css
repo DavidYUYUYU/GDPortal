@@ -1,6 +1,7 @@
 :root{
   --bg:#F4F5F7; --card:#FFFFFF; --ink:#14181F; --muted:#5B6472; --line:#E3E6EB; --soft:#EEF0F3;
   --blue:#1D4ED8; --red:#B91C1C; --green:#166534;
+  --primary:#14181F; --on-primary:#FFFFFF;   /* 主要按鈕、已選取的分頁／品牌、Logo 底色（網站外觀可改） */
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);
@@ -14,7 +15,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 
 /* logo */
 .logo{display:flex;align-items:center;gap:10px}
-.logo-mark{width:36px;height:36px;border-radius:8px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.logo-mark{width:36px;height:36px;border-radius:8px;background:var(--primary);color:var(--on-primary);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
 .logo-text{display:flex;flex-direction:column;line-height:1.15}
 .logo-text b{font-size:17px} .logo-text small{font-size:12px;color:var(--muted)}
 
@@ -42,7 +43,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .hello h1{margin:0;font-size:28px} .hello p{margin:6px 0 0}
 .hello-actions{display:flex;flex-wrap:wrap;gap:8px}
 .btn{height:44px;white-space:nowrap;padding:0 18px;display:inline-flex;align-items:center;border-radius:10px;font-weight:600;border:1px solid transparent}
-.btn-primary{background:var(--ink);color:#fff}
+.btn-primary{background:var(--primary);color:var(--on-primary)}
 .btn-ghost{background:transparent;color:#4A5260;font-weight:400}
 .btn-outline{background:#fff;border-color:#D5D9E0;justify-content:center}
 
@@ -63,7 +64,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .as-btn{background:none;border:0;padding:0;text-align:left;color:var(--blue);min-height:32px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{padding:5px 12px;border-radius:999px;background:var(--bg);border:0;font-size:13px;min-height:32px}
-.chip.on{background:var(--ink);color:#fff}
+.chip.on{background:var(--primary);color:var(--on-primary)}
 
 .rows{display:flex;flex-direction:column}
 .row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--soft);font-size:14px;color:var(--ink)}
@@ -92,7 +93,7 @@ a.tool:hover{border-color:var(--ink)}
 .mini:disabled{opacity:.35;cursor:default}
 .seg{display:flex;gap:8px}
 .seg button{flex:1;min-height:44px;border-radius:10px;border:1px solid #D5D9E0;background:#fff;font-size:14px}
-.seg button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.seg button.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 .seg button:disabled{opacity:.5;cursor:default}
 
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:20}
@@ -152,7 +153,7 @@ mark{background:#FEF3C7;color:inherit;border-radius:3px;padding:0 1px}
 .lrow.late{background:#FFF7F7}
 .lrow-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .lrow input,.lrow select{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:inherit;font-size:14px}
-.copy.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.copy.primary{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
 .admin-act{display:flex;flex-wrap:wrap;gap:8px}
 .sv-bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;z-index:8;box-shadow:0 -4px 16px rgba(20,24,31,.08)}
 .sv-bar span{flex:1;font-weight:600}
@@ -188,7 +189,7 @@ mark{background:#FEF3C7;color:inherit;border-radius:3px;padding:0 1px}
 .ocard-top input{width:22px;height:22px;accent-color:var(--ink)}
 .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
 .step{height:26px;border-radius:6px;background:var(--bg);font-size:11.5px;display:flex;align-items:center;justify-content:center;color:#6B7280}
-.step.done{background:var(--ink);color:#fff}
+.step.done{background:var(--primary);color:var(--on-primary)}
 .step.x{text-decoration:line-through}
 .copy.line{background:#06C755;border-color:#06C755;color:#fff}
 .chip.small{min-height:30px;padding:4px 10px;font-size:12px}
@@ -248,7 +249,7 @@ mark{background:#FEF3C7;color:inherit;border-radius:3px;padding:0 1px}
 .hbar{display:grid;grid-template-columns:minmax(80px,160px) 1fr auto;gap:10px;align-items:center;font-size:13px}
 .hbar-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hbar-t{background:var(--bg);border-radius:4px;height:12px;overflow:hidden}
-.hbar-b{display:block;height:100%;background:var(--ink);border-radius:4px}
+.hbar-b{display:block;height:100%;background:var(--primary);border-radius:4px}
 .hbar-v{color:var(--muted);white-space:nowrap}
 .tbl-wrap{overflow:auto}
 .tbl{border-collapse:collapse;width:100%;font-size:13px}
@@ -355,3 +356,17 @@ a.alert-bar.info{display:block;background:#eff6ff;color:#1e3a8a;border:1px solid
 a.alert-bar.info[hidden]{display:none}
 .catchips{margin-bottom:8px}
 .catchips .chip{font-size:13px}
+
+/* v1.5.3 品牌先選再進清單 */
+.bpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:12px 0}
+.bpick button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--card);text-align:left;min-height:96px}
+.bpick button:hover,.bpick button:focus-visible{border-color:var(--primary);outline:2px solid var(--primary);outline-offset:-1px}
+.bpick b{font-size:20px}
+.lhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:4px 0 8px}
+.lhead h2{margin:0;font-size:20px}
+.theme-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px 16px;margin:8px 0}
+.theme-grid label{display:flex;align-items:center;gap:10px;font-size:14px}
+.theme-grid input[type=color]{width:44px;height:36px;border:1px solid var(--line);border-radius:8px;padding:2px;background:#fff}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.presets button{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 12px 4px 4px;background:var(--card)}
+.presets i{width:22px;height:22px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.1)}

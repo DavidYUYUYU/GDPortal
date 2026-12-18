@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v1.5.2
+/* GD 業務總入口 前端 v1.5.3
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -164,6 +164,17 @@
   }
   /** 左上角名稱、副標、Logo（管理者在「帳號與權限 → 網站外觀」改）。登入前用上次存的，登入後用最新的。 */
   const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+  /** 整個網頁的配色：沒設定的顏色用 style.css 的預設 */
+  const THEME_VARS = { primary: '--primary', onPrimary: '--on-primary', ink: '--ink', muted: '--muted', bg: '--bg', card: '--card', link: '--blue', line: '--line' };
+  function applyTheme(t) {
+    const ok = {};
+    Object.keys(THEME_VARS).forEach((k) => {
+      const v = t && /^#[0-9a-fA-F]{6}$/.test(t[k] || '') ? t[k] : '';
+      if (v) { document.documentElement.style.setProperty(THEME_VARS[k], v); ok[k] = v; }
+      else document.documentElement.style.removeProperty(THEME_VARS[k]);
+    });
+    return ok;
+  }
   function applySite(s) {
     s = s || {};
     const name = String(s.name || 'GD audio').slice(0, 30), sub = String(s.sub || '業務總入口').slice(0, 40);
@@ -180,7 +191,8 @@
       if (sm) sm.textContent = sub;
     });
     document.title = name + ' ' + sub;
-    try { localStorage.setItem('gd_site', JSON.stringify({ name: name, sub: sub, logo: logo })); } catch (e) { /* 存不了就算了 */ }
+    const theme = applyTheme(s.theme);
+    try { localStorage.setItem('gd_site', JSON.stringify({ name: name, sub: sub, logo: logo, theme: theme })); } catch (e) { /* 存不了就算了 */ }
   }
   function applyD(d, doRoute) {
     D = d;
@@ -938,7 +950,7 @@
   }
   window.addEventListener('beforeunload', (e) => { if (Object.keys(stores).some((k) => stores[k].dirty())) { Object.keys(stores).forEach((k) => stores[k].flush()); e.preventDefault(); e.returnValue = ''; } });
 
-  window.GDX = { applySite: applySite, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
+  window.GDX = { applySite: applySite, applyTheme: applyTheme, site: () => (D && D.site) || {}, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
     loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; }, isAdmin: () => !!(D && D.me.role === '管理者') };
 
   document.addEventListener('DOMContentLoaded', () => { try { const s = JSON.parse(localStorage.getItem('gd_site') || 'null'); if (s) applySite(s); } catch (e) { /* 沒存過 */ } bind(); initGsi(); });

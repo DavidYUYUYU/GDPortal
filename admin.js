@@ -227,13 +227,49 @@
       el('button', { class: 'btn btn-ghost', text: '改回文字 Logo', onclick: () => { logo = ''; draw(); } }), file
     ]));
     body.appendChild(el('p', { class: 'muted small', text: '建議用正方形、背景透明的 PNG。沒有圖片時，會用名稱的前兩個字母當 Logo。' }));
+    // 配色：改了馬上套到整個網頁預覽，按「儲存」才會存到後端
+    const DEF = { primary: '#14181F', onPrimary: '#FFFFFF', ink: '#14181F', muted: '#5B6472', bg: '#F4F5F7', card: '#FFFFFF', link: '#1D4ED8', line: '#E3E6EB' };
+    const LBL = { primary: '主要按鈕、已選取的分頁', onPrimary: '主要按鈕上的文字', ink: '內文文字', muted: '次要文字（說明、小字）', bg: '頁面背景', card: '卡片背景', link: '連結文字', line: '框線' };
+    const PRE = [['預設黑', {}], ['Shure 藍', { primary: '#0A3D91', link: '#0A3D91' }], ['深綠', { primary: '#14532D', link: '#15803D' }], ['酒紅', { primary: '#7F1D1D', link: '#B91C1C' }]];
+    let theme = Object.assign({}, S.theme || {});
+    const cur = (k) => theme[k] || DEF[k];
+    const lum = (h) => { const c = [1, 3, 5].map((i) => { const v = parseInt(h.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const warn = el('p', { class: 'small warn', role: 'status' });
+    const inputs = {};
+    function preview() {
+      X().applyTheme(theme);
+      const bad = [];
+      if (ratio(cur('primary'), cur('onPrimary')) < 4.5) bad.push('主要按鈕的文字跟底色太接近');
+      if (ratio(cur('ink'), cur('card')) < 4.5) bad.push('內文文字跟卡片背景太接近');
+      if (ratio(cur('muted'), cur('card')) < 3) bad.push('次要文字太淡');
+      if (ratio(cur('link'), cur('card')) < 3) bad.push('連結顏色太淡');
+      warn.textContent = bad.length ? '⚠ ' + bad.join('、') + '，有些人會看不清楚' : '';
+    }
+    const grid = el('div', { class: 'theme-grid' }, Object.keys(DEF).map((k) => {
+      const i = el('input', { type: 'color', value: cur(k), 'aria-label': LBL[k] });
+      i.addEventListener('input', () => { theme[k] = i.value.toUpperCase(); preview(); });
+      inputs[k] = i;
+      return el('label', {}, [i, LBL[k]]);
+    }));
+    const setAll = (t) => { theme = Object.assign({}, t); Object.keys(inputs).forEach((k) => { inputs[k].value = cur(k); }); preview(); };
+    body.appendChild(el('div', { class: 'label', text: '配色（整個網頁）' }));
+    body.appendChild(el('p', { class: 'muted small', text: '改了馬上套用在整個網頁讓你看效果；按下面「儲存」後所有人都會換。顏色太接近會提醒。背景建議用淺色（輸入框、表格是白底，深色背景會不協調）。' }));
+    body.appendChild(el('div', { class: 'presets' }, PRE.map((p) => el('button', { type: 'button', onclick: () => setAll(p[1]) },
+      [(() => { const d = el('i'); d.style.background = p[1].primary || DEF.primary; return d; })(), p[0]]))));
+    body.appendChild(grid);
+    body.appendChild(warn);
+    body.appendChild(el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-ghost', text: '恢復預設配色', onclick: () => setAll({}) }),
+      el('button', { class: 'btn btn-ghost', text: '還原成已儲存的', onclick: () => setAll(S.theme || {}) })]));
     body.appendChild(field('網站名稱', name, '左上角粗體那行，例如 GD audio'));
     body.appendChild(field('副標', sub, '名稱下面那行小字，例如 業務總入口'));
     const save = el('button', { class: 'btn btn-primary big', text: '儲存' });
     save.addEventListener('click', async () => {
       save.disabled = true;
       try {
-        const r = await X().api('admin.siteSave', { name: name.value.trim(), sub: sub.value.trim(), logo: logo });
+        const t = {}; Object.keys(theme).forEach((k) => { if (theme[k] && theme[k] !== DEF[k]) t[k] = theme[k]; });
+        const r = await X().api('admin.siteSave', { name: name.value.trim(), sub: sub.value.trim(), logo: logo, theme: t });
+        S = r;
         X().applySite(r); X().toast('已儲存，其他人重新整理後就會看到');
       } catch (e) { X().toast(e.message); }
       save.disabled = false;
