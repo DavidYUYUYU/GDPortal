@@ -345,3 +345,13 @@ details.fx summary{cursor:pointer;font-size:13px;color:var(--accent,#2563eb)}
 .fxsaved{font-size:13px;color:var(--muted,#555)}
 .fxsaved.cheaper{color:#b45309;font-weight:600}
 .fxrow .mini{white-space:nowrap;min-width:48px}
+
+.join-box{text-align:left;margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.join-box .field{display:flex;flex-direction:column;gap:4px}
+.join-box input{min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:inherit}
+.join-act{display:flex;gap:8px;flex-wrap:wrap}
+.ok-msg{font-weight:600;color:#15803d}
+a.alert-bar.info{display:block;background:#eff6ff;color:#1e3a8a;border:1px solid #bfdbfe;text-decoration:none}
+a.alert-bar.info[hidden]{display:none}
+.catchips{margin-bottom:8px}
+.catchips .chip{font-size:13px}

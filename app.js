@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v1.4.0
+/* GD 業務總入口 前端 v1.5.1
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -64,6 +64,41 @@
     }
   }
 
+  /* ---------- 還沒加入的帳號：送加入申請、看審核狀態 ---------- */
+  function showJoin(j, err) {
+    $('app').hidden = true; $('drawer').hidden = true; $('login').hidden = false;
+    $('login-msg').textContent = '';
+    let box = $('join-box');
+    if (!box) { box = el('div', { id: 'join-box', class: 'join-box' }); $('login-msg').after(box); }
+    box.textContent = '';
+    $('gsi-btn').hidden = true;
+    const other = el('button', { class: 'btn btn-ghost', text: '換一個 Google 帳號登入', onclick: () => { box.textContent = ''; $('gsi-btn').hidden = false; logout(''); } });
+    if (j.status === 'pending') {
+      box.appendChild(el('p', { class: 'ok-msg', text: '已送出加入申請（' + j.at + '）' }));
+      box.appendChild(el('p', { class: 'muted small', text: j.email + ' 正在等管理員審核。核准後會寄 Email 通知你，到時回到這頁按「重新檢查」就能使用。' }));
+      box.appendChild(el('div', { class: 'join-act' }, [el('button', { class: 'btn btn-primary', text: '重新檢查', onclick: () => { box.textContent = ''; $('gsi-btn').hidden = false; load(); } }), other]));
+      return;
+    }
+    box.appendChild(el('p', { text: j.email + ' 還沒加入總入口。' }));
+    if (j.status === 'rejected') box.appendChild(el('p', { class: 'warn small', text: '上次的申請沒有通過' + (j.reason ? '：' + j.reason : '') + '。需要的話可以再送一次。' }));
+    box.appendChild(el('p', { class: 'muted small', text: '填好下面資料送出申請，管理員核准後就能使用。' }));
+    const name = el('input', { id: 'jn-name', maxlength: '40', autocomplete: 'name', placeholder: '例如 王小明' });
+    name.value = j.name || '';
+    const note = el('input', { id: 'jn-note', maxlength: '200', placeholder: '例如 業務部，負責北區經銷' });
+    const send = el('button', { class: 'btn btn-primary big', text: '送出加入申請' });
+    send.addEventListener('click', async () => {
+      if (!name.value.trim()) { toast('請填姓名'); name.focus(); return; }
+      send.disabled = true;
+      try { const r = await api('join.request', { name: name.value.trim(), note: note.value.trim() }); showJoin(r); }
+      catch (e) { if (e.message !== 'join') toast(e.message); send.disabled = false; }
+    });
+    box.appendChild(el('div', { class: 'field' }, [el('label', { for: 'jn-name', text: '姓名 *' }), name]));
+    box.appendChild(el('div', { class: 'field' }, [el('label', { for: 'jn-note', text: '部門／職稱／誰請你申請的' }), note]));
+    box.appendChild(send);
+    box.appendChild(other);
+    if (err && !/還沒加入/.test(err)) box.appendChild(el('p', { class: 'warn small', role: 'alert', text: err }));
+  }
+
   function onCredential(resp) {
     token = resp.credential;
     sessionStorage.setItem(TOK_KEY, token);
@@ -79,6 +114,7 @@
   }
 
   function logout(msg) {
+    const jb = $('join-box'); if (jb) jb.textContent = ''; $('gsi-btn').hidden = false;
     token = null; D = null; stockLoading = null; P = null;
     sessionStorage.removeItem(TOK_KEY);
     try { localStorage.removeItem(SNAP_KEY); } catch (e) {}
@@ -100,6 +136,7 @@
     });
     const json = await res.json();
     if (!json.ok) {
+      if (json.join) { showJoin(json.join, json.error); throw new Error('join'); }
       if (json.relogin) logout('這個帳號沒有使用權限，或登入已過期');
       throw new Error(json.error || '錯誤');
     }
@@ -161,7 +198,16 @@
 
   // 庫存表日期跟今天對不上：首頁頂端跳紅色提醒
   function stkStale() { return !!(D && D.stkCheck && D.stkCheck.stale); }
+  // 有加入申請待審核：首頁頂端提醒（只給管理者和指定審核人）
+  function joinAlert() {
+    let b = $('join-alert');
+    if (!b) { b = el('a', { id: 'join-alert', class: 'alert-bar info', href: '#admin/join' }); $('stk-alert').after(b); }
+    const n = D && D.me && D.me.canApprove ? D.joinPending || 0 : 0;
+    b.hidden = !n;
+    b.textContent = n ? '👤 有 ' + n + ' 個加入申請等你審核　→ 前往審核' : '';
+  }
   function stkAlert() {
+    joinAlert();
     const b = $('stk-alert');
     if (!stkStale()) { b.hidden = true; return; }
     const c = D.stkCheck;
@@ -190,6 +236,7 @@
       fresh = await api('bootstrap');
       if (fresh && fresh.timing) fresh.roundTrip = Math.round(performance.now() - t0);
     } catch (e) {
+      if (e.message === 'join') return;   // 還沒加入：已經顯示加入申請畫面
       if (!snap) $('sections').textContent = '';
       if ($('login').hidden && !snap) showLogin(e.message === 'expired' ? '' : '無法載入：' + e.message);
       else if (snap) toast('暫時連不上，顯示的是上次的資料');
@@ -749,7 +796,7 @@
   /* ---------- 事件 ---------- */
 
   function bind() {
-    $('btn-settings').addEventListener('click', () => { renderSettings(); $('btn-admin').hidden = !(D && D.me.role === '管理者'); $('drawer').hidden = false; });
+    $('btn-settings').addEventListener('click', () => { renderSettings(); $('btn-admin').hidden = !(D && (D.me.role === '管理者' || D.me.canApprove)); $('drawer').hidden = false; });
     $('btn-admin').addEventListener('click', () => { $('drawer').hidden = true; location.hash = '#admin'; });
     // 左上角 GD：回首頁、清掉搜尋、捲到最上面
     $('logo-home').addEventListener('click', (e) => {
@@ -835,7 +882,7 @@
     lastHash = location.hash;
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
-    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && D.me.role === '管理者' ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : '';
+    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && (D.me.role === '管理者' || D.me.canApprove) ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : '';
     $('home').hidden = !!view;
     $('view-samples').hidden = view !== 'samples';
     $('view-orders').hidden = view !== 'orders';

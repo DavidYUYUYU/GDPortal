@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const X = () => window.GDX;
-  let box = null, A = null, tab = 'users', q = '';
+  let box = null, A = null, J = null, tab = 'users', q = '';
   const WD = ['', '週一', '週二', '週三', '週四', '週五', '週六', '週日'];
   const ROLE_CLS = { 管理者: 'info', PM: 'busy', 業務: 'ok', 檢視者: 'muted' };
   const ROLE_DESC = { 業務: '一般業務：訂貨申請、查價、樣品、維修', PM: '負責品牌的訂貨、型號清單、停產清單', 管理者: '全部權限，含帳號與權限管理', 檢視者: '只能看，不能送單或修改' };
@@ -14,7 +14,9 @@
     box.textContent = '';
     box.appendChild(header());
     box.appendChild(el('p', { class: 'muted', text: '載入中…' }));
-    try { A = await X().api('admin.list'); } catch (e) {
+    const isAdmin = X().me().role === '管理者';
+    if (!isAdmin) { A = null; tab = 'join'; }   // 指定審核人（非管理者）只看得到加入申請
+    try { if (isAdmin) A = await X().api('admin.list'); J = await X().api('join.list'); } catch (e) {
       box.textContent = ''; box.appendChild(header());
       box.appendChild(el('p', { class: 'warn', text: '載入失敗：' + e.message })); return;
     }
@@ -25,7 +27,7 @@
     const el = X().el;
     return el('div', { class: 'sv-head' }, [
       el('button', { class: 'btn btn-outline', text: '← 首頁', onclick: () => { location.hash = ''; } }),
-      el('h1', { text: '帳號與權限' }),
+      el('h1', { text: X().me().role === '管理者' ? '帳號與權限' : '加入申請' }),
       el('button', { class: 'btn btn-ghost', text: '重新整理', onclick: load })
     ]);
   }
@@ -39,13 +41,66 @@
     closeModal();
     box.textContent = '';
     box.appendChild(header());
-    const tabs = [['users', '帳號', A.users.filter((u) => u.on).length], ['perms', '區塊權限', 0], ['notify', '通知與排程', 0], ['site', '網站外觀', 0]];
+    const tabs = A ? [['users', '帳號', A.users.filter((u) => u.on).length], ['join', '加入申請', J ? J.pending.length : 0], ['perms', '區塊權限', 0], ['notify', '通知與排程', 0], ['site', '網站外觀', 0]]
+      : [['join', '加入申請', J ? J.pending.length : 0]];
     box.appendChild(el('div', { class: 'seg sv-tabs', role: 'tablist' }, tabs.map((t) =>
       el('button', { class: tab === t[0] ? 'on' : '', role: 'tab', 'aria-selected': String(tab === t[0]), onclick: () => { tab = t[0]; render(); } },
         [t[1] + (t[2] ? '（' + t[2] + '）' : '')]))));
     const body = el('div', { class: 'panel sv-body' });
     box.appendChild(body);
-    if (tab === 'users') usersTab(body); else if (tab === 'perms') permsTab(body); else if (tab === 'site') siteTab(body); else notifyTab(body);
+    if (tab === 'join') joinTab(body); else if (tab === 'users') usersTab(body); else if (tab === 'perms') permsTab(body); else if (tab === 'site') siteTab(body); else notifyTab(body);
+  }
+
+  /* ---------- 加入申請：核准就自動建帳號 ---------- */
+
+  function joinTab(body) {
+    const el = X().el;
+    if (!J.open) body.appendChild(el('p', { class: 'warn small', text: '目前「系統設定 → 開放加入申請」是「否」，新的人沒辦法送申請。' }));
+    body.appendChild(el('p', { class: 'muted small', text: '不在名單的 Google 帳號登入後可以送出申請。核准＝自動新增帳號並寄 Email 通知他；拒絕也會寄信（可以寫原因）。' + (J.isAdmin ? '' : '你是指定審核人，只能給「業務」或「檢視者」角色。') }));
+    if (!J.pending.length) body.appendChild(el('p', { class: 'muted', text: '目前沒有待審核的申請。' }));
+    J.pending.forEach((p) => {
+      const role = el('select', { 'aria-label': p.name + ' 的角色' }, J.roles.map((r) => el('option', { value: r, text: r + '　— ' + ROLE_DESC[r] })));
+      role.value = '業務';
+      const name = el('input', { maxlength: '40', 'aria-label': '姓名' }); name.value = p.name;
+      const brands = el('input', { maxlength: '200', placeholder: '空白＝全部，例如 Shure,ifi', 'aria-label': '可訂貨品牌' });
+      const cks = (J.brands || []).map((b) => { const c = el('input', { type: 'checkbox' }); return [b.brand, c, el('label', { class: 'ck' }, [c, b.brand])]; });
+      const pm = el('div', { class: 'field' }, [el('label', { text: '負責訂貨的品牌（訂貨 PM）' }), el('div', { class: 'nrow' }, cks.map((x) => x[2]))]);
+      const syncPm = () => { pm.hidden = !(J.isAdmin && cks.length && (role.value === 'PM' || role.value === '管理者')); };
+      role.addEventListener('change', syncPm); syncPm();
+      const ok = el('button', { class: 'btn btn-primary', text: '核准加入' });
+      const no = el('button', { class: 'btn btn-ghost', text: '拒絕' });
+      ok.addEventListener('click', async () => {
+        if (role.value === '管理者' && !window.confirm('要給 ' + p.email + '「管理者」權限？管理者可以改所有帳號和權限。')) return;
+        ok.disabled = no.disabled = true;
+        try {
+          J = await X().api('join.approve', { email: p.email, name: name.value.trim(), role: role.value, brands: brands.value.trim(), pmBrands: pm.hidden ? undefined : cks.filter((x) => x[1].checked).map((x) => x[0]) });
+          X().toast('已核准，已寄 Email 通知 ' + (name.value.trim() || p.email));
+          if (A) A = await X().api('admin.list');
+          render();
+        } catch (e) { X().toast(e.message); ok.disabled = no.disabled = false; }
+      });
+      no.addEventListener('click', async () => {
+        const why = window.prompt('拒絕 ' + p.name + '（' + p.email + '）的申請。\n要告訴他原因嗎？（可以空白，會寫在通知信裡）', '');
+        if (why === null) return;
+        ok.disabled = no.disabled = true;
+        try { J = await X().api('join.reject', { email: p.email, reason: why.trim() }); X().toast('已拒絕'); render(); }
+        catch (e) { X().toast(e.message); ok.disabled = no.disabled = false; }
+      });
+      body.appendChild(el('div', { class: 'nrule' }, [
+        el('div', { class: 'nrule-top' }, [el('b', { text: p.name + '　' + p.email }), el('span', { class: 'muted small', text: '申請時間 ' + p.at })]),
+        p.note ? el('p', { class: 'small', text: '說明：' + p.note }) : null,
+        el('div', { class: 'grid2' }, [field('姓名', name), field('角色', role), field('可訂貨品牌', brands)]),
+        pm,
+        el('div', { class: 'admin-act' }, [ok, no])
+      ]));
+    });
+    if (J.done.length) {
+      body.appendChild(el('div', { class: 'label', text: '最近處理過的' }));
+      body.appendChild(el('div', { class: 'rows' }, J.done.map((d) => el('div', { class: 'srow' }, [
+        el('div', { class: 'srow-main' }, [el('b', { text: d.name + '　' + d.email }),
+          el('span', { class: 'muted small', text: d.byAt + '｜' + d.by + (d.role ? '｜角色 ' + d.role : '') + (d.reason ? '｜' + d.reason : '') })]),
+        tag(d.status, d.status === '已核准' ? 'ok' : 'bad')]))));
+    }
   }
 
   /* ---------- 帳號 ---------- */
@@ -440,7 +495,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
   window.GDAdmin = {
-    open(container) { box = container; if (/^#admin\/notify/.test(location.hash)) tab = 'notify'; load(); },
+    open(container) { box = container; if (/^#admin\/notify/.test(location.hash)) tab = 'notify'; if (/^#admin\/join/.test(location.hash)) tab = 'join'; load(); },
     close() { closeModal(); }
   };
 })();

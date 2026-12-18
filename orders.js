@@ -143,11 +143,34 @@
     const res = el('div', { class: 'rows' });
     body.appendChild(q); body.appendChild(res);
     const cat = I.models.filter((m) => m.brand === draft.brand);
+    // 依類別瀏覽：大類（｜前面）做成按鈕，點了列出那類全部型號（依小類分組）
+    const top = (c) => String(c || '').split('｜')[0].trim();
+    const tops = cat.map((m) => top(m.cat)).filter((c, i, a) => c && a.indexOf(c) === i);
+    let catSel = '';
+    const chipBox = el('div', { class: 'chips catchips' });
+    function drawChips() {
+      chipBox.textContent = '';
+      tops.forEach((c) => chipBox.appendChild(el('button', { class: 'chip' + (catSel === c ? ' on' : ''), text: c + '（' + cat.filter((m) => top(m.cat) === c).length + '）', 'aria-pressed': String(catSel === c),
+        onclick: () => { catSel = catSel === c ? '' : c; q.value = ''; drawChips(); drawRes(); } })));
+    }
+    if (tops.length) { body.insertBefore(el('p', { class: 'muted small', text: '打型號搜尋，或點類別瀏覽：' }), q); body.insertBefore(chipBox, q); drawChips(); }
+    const pickBtn = (it) => el('button', { class: 'pick', onclick: () => { addItem(it.model, it.name, false); X().toast('已加入 ' + it.model); } },
+      [el('b', { text: it.model }), el('span', { class: 'muted small', text: it.name }), el('span', { class: 'plus', text: '＋' })]);
     function drawRes() {
       res.textContent = '';
       const toks = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean).map(X().norm).filter(Boolean);
-      if (!toks.length) return;
-      X().rank(cat, toks, (m) => [[m.model, 2], [m.name, 1]], 8).forEach((r) => res.appendChild(
+      if (!toks.length) {
+        if (!catSel) return;
+        const inCat = cat.filter((m) => top(m.cat) === catSel);
+        const subs = inCat.map((m) => String(m.cat).split('｜').slice(1).join('｜') || '').filter((c, i, a) => a.indexOf(c) === i);
+        subs.forEach((sub) => {
+          if (subs.length > 1) res.appendChild(el('div', { class: 'label', text: sub || '其他' }));
+          inCat.filter((m) => (String(m.cat).split('｜').slice(1).join('｜') || '') === sub).forEach((m) => res.appendChild(pickBtn(m)));
+        });
+        return;
+      }
+      if (catSel) { catSel = ''; drawChips(); }
+      X().rank(cat, toks, (m) => [[m.model, 2], [m.name, 1], [m.cat || '', 0.5]], 8).forEach((r) => res.appendChild(
         el('button', { class: 'pick', onclick: () => { addItem(r.it.model, r.it.name, false); q.value = ''; drawRes(); } },
           [el('b', { text: r.it.model }), el('span', { class: 'muted small', text: r.it.name }), el('span', { class: 'plus', text: '＋' })])));
       const typed = q.value.trim();
@@ -340,23 +363,24 @@
     models: {
       title: '型號清單', list: 'orders.models', save: 'orders.modelsave', file: '訂貨型號', unit: '個型號',
       intro: '這裡就是業務訂貨時可以選的型號。改完按「儲存」才會生效；停產清單裡有的型號，訂貨頁會自動隱藏。',
-      cols: [{ k: 'model', h: '型號', max: 60, req: true }, { k: 'name', h: '品名', max: 120 }, { k: 'on', h: '啟用', check: true }, { k: 'note', h: '備註', max: 200 }],
-      imp: [['model', '型號（必填）'], ['name', '品名'], ['desc', '品名空白或跟型號一樣時，改用'], ['on', '啟用'], ['note', '備註'], ['brand', '品牌（只匯入這個品牌的列）']],
-      blank: () => ({ model: '', name: '', on: true, note: '' }),
+      cols: [{ k: 'model', h: '型號', max: 60, req: true }, { k: 'name', h: '品名', max: 120 }, { k: 'cat', h: '類別', max: 40, ph: '大類｜小類' }, { k: 'on', h: '啟用', check: true }, { k: 'note', h: '備註', max: 200 }],
+      imp: [['model', '型號（必填）'], ['name', '品名'], ['desc', '品名空白或跟型號一樣時，改用'], ['cat', '類別'], ['on', '啟用'], ['note', '備註'], ['brand', '品牌（只匯入這個品牌的列）']],
+      blank: () => ({ model: '', name: '', cat: '', on: true, note: '' }),
       guess(h, find) {
         const m = {};
         const sku = find(/^(sku|料號|partno|partnumber|part#|itemno|品號)/);
         if (sku >= 0) { m.model = sku; m.name = find(/型號|品名|名稱|name|說明|description|desc/, [sku]); m.desc = find(/說明|description|desc/, [sku, m.name]); }
         else { m.model = find(/型號|model/); m.name = find(/品名|名稱|name|說明|description|desc/, [m.model]); }
-        m.on = find(/啟用|enable|active|上架/); m.note = find(/備註|note|remark/); m.brand = find(/^(品牌|brand)$/);
+        m.cat = find(/類別|分類|category|系列|產品線|series/); m.on = find(/啟用|enable|active|上架/); m.note = find(/備註|note|remark/); m.brand = find(/^(品牌|brand)$/);
         return m;
       },
-      noHead: (w) => (w >= 6 ? { model: 0, name: 3, note: 1, on: 4, brand: 5 } : { model: 0, name: 1, on: 2, note: 3 }),
+      noHead: (w) => (w >= 6 ? { model: 0, cat: 3, note: 1, on: 4, brand: 5 } : { model: 0, name: 1, on: 2, note: 3, cat: 4 }),
       help: [
         ['誰看得到這頁', '管理者看全部品牌；訂貨 PM 只看得到自己負責的品牌；業務和檢視者看不到。'],
         ['怎麼指定品牌 PM', '管理者到「通知設定 → 品牌與訂貨 PM」，在品牌那列填 PM 的 Google Email（多個用逗號）。PM 的帳號也要先加在「帳號與權限」。'],
         ['新品牌', '先在「品牌與訂貨 PM」新增品牌並啟用，這裡就會出現；第一次儲存會自動建「訂貨型號-品牌」分頁。'],
         ['匯入', '支援 CSV 和 .xlsx。先對欄位、看預覽，選「合併」或「取代」，按「套用到表格」，最後按「儲存」。檔案有「品牌」欄時只匯入目前品牌。'],
+        ['類別', '用「大類｜小類」兩層，例如「耳機｜入耳式」「無線｜BLX」「有線麥克風」。業務在「新增申請」可以先點大類再選型號，不用記型號。大類建議 5～10 個就好，名稱要一致（同一類不要有兩種寫法）。'],
         ['兩人同時改', '後存的人會被擋下，請重新整理再改，不會互相蓋掉。']
       ]
     },
@@ -517,7 +541,7 @@
     try {
       const r = await X().api(K.save, { brand: S.brand, ver: S.ver, src: S.src || '', rows: rows.map((x) => { const o = {}; K.cols.forEach((c) => { o[c.k] = c.check ? !!x[c.k] : String(x[c.k] || ''); }); return o; }) });
       ST[kind] = { brand: r.brand, brands: r.brands, rows: r.rows, ver: r.ver, legacy: r.legacy, other: r.other || 0, dirty: false, q: S.q, imp: null };
-      if (kind === 'models') I.models = I.models.filter((m) => m.brand !== r.brand).concat(r.rows.filter((x) => x.on && !x.eol).map((x) => ({ brand: r.brand, model: x.model, name: x.name })));
+      if (kind === 'models') I.models = I.models.filter((m) => m.brand !== r.brand).concat(r.rows.filter((x) => x.on && !x.eol).map((x) => ({ brand: r.brand, model: x.model, name: x.name, cat: x.cat || '' })));
       if (kind === 'eol') {   // 停產的型號，新增申請頁馬上不顯示；型號清單下次打開重新讀（停產標記才會對）
         const gone = {}; r.rows.forEach((x) => { gone[mkey(x.model)] = true; });
         I.models = I.models.filter((m) => m.brand !== r.brand || !gone[mkey(m.model)]);
@@ -589,6 +613,7 @@
         let name = g(r, 'name').replace(/\s*\((NEW|newish)\)/gi, '').trim();
         if (!name || mkey(name) === mkey(model)) name = g(r, 'desc') || name;
         o.name = name.slice(0, 120); o.on = m.on >= 0 ? onVal(g(r, 'on')) : null; o.note = m.note >= 0 ? g(r, 'note').slice(0, 200) : null;
+        o.cat = m.cat >= 0 ? g(r, 'cat').replace(/\s*[|｜]\s*/g, '｜').slice(0, 40) : null;
       } else {
         K.cols.forEach((c) => { if (c.k !== 'model') o[c.k] = m[c.k] >= 0 ? g(r, c.k).slice(0, c.max) : null; });
         if (o.date) o.date = normDate(o.date);
