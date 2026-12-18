@@ -261,6 +261,20 @@
     body.appendChild(warn);
     body.appendChild(el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-ghost', text: '恢復預設配色', onclick: () => setAll({}) }),
       el('button', { class: 'btn btn-ghost', text: '還原成已儲存的', onclick: () => setAll(S.theme || {}) })]));
+    // 訂貨卡片：標題列底色、品牌用 Logo 或文字、型號用表格或一行
+    const card = Object.assign({ head: '#E6F1FB', brand: 'logo', items: 'table' }, S.card || {});
+    const seg = (opts, key) => { const box = el('div', { class: 'presets' }); const draw = () => { box.textContent = ''; opts.forEach((o) => box.appendChild(el('button', { type: 'button', class: card[key] === o[0] ? 'on' : '', 'aria-pressed': String(card[key] === o[0]), onclick: () => { card[key] = o[0]; draw(); syncHead(); } }, [o[1]]))); }; draw(); return box; };
+    const headPick = el('input', { type: 'color', value: card.head === 'none' ? '#FFFFFF' : card.head, 'aria-label': '自訂標題列底色' });
+    headPick.addEventListener('input', () => { card.head = headPick.value.toUpperCase(); syncHead(); });
+    const headSeg = seg([['#E6F1FB', '淡藍'], ['#FAEEDA', '淡黃'], ['#EFEFEF', '淡灰'], ['none', '不要底色']], 'head');
+    const demo = el('div', { class: 'ocard-hd' }, [el('b', { text: 'R20261218-001' }), el('span', { text: 'Shure ｜' }), el('b', { text: '2026-12-18' })]);
+    function syncHead() { demo.style.background = card.head === 'none' ? 'transparent' : card.head; if (card.head !== 'none') headPick.value = card.head; }
+    body.appendChild(el('div', { class: 'label', text: '訂貨卡片' }));
+    body.appendChild(el('p', { class: 'muted small', text: '每張訂貨單最上面那條標題列的底色，用來分清楚每一筆；品牌 Logo 在「業務訂貨 → 型號清單」選品牌後上傳。' }));
+    body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: '標題列底色' }), headSeg, headPick]));
+    body.appendChild(demo); syncHead();
+    body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: '品牌顯示' }), seg([['logo', 'Logo（沒上傳的品牌顯示文字）'], ['text', '文字']], 'brand')]));
+    body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: '型號顯示' }), seg([['table', '表格'], ['line', '一行']], 'items')]));
     body.appendChild(field('網站名稱', name, '左上角粗體那行，例如 GD audio'));
     body.appendChild(field('副標', sub, '名稱下面那行小字，例如 業務總入口'));
     const save = el('button', { class: 'btn btn-primary big', text: '儲存' });
@@ -268,7 +282,8 @@
       save.disabled = true;
       try {
         const t = {}; Object.keys(theme).forEach((k) => { if (theme[k] && theme[k] !== DEF[k]) t[k] = theme[k]; });
-        const r = await X().api('admin.siteSave', { name: name.value.trim(), sub: sub.value.trim(), logo: logo, theme: t });
+        const r = await X().api('admin.siteSave', { name: name.value.trim(), sub: sub.value.trim(), logo: logo, theme: t, card: card });
+        const st = X().site(); if (st) st.card = r.card;
         S = r;
         X().applySite(r); X().toast('已儲存，其他人重新整理後就會看到');
       } catch (e) { X().toast(e.message); }

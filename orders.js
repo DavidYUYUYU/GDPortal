@@ -9,6 +9,13 @@
   let filter = 'open', brandF = '全部', picked = {};
 
   const STEP = ['已登記', '已通知訂貨 PM', '已下訂', '已到貨'];
+  /** 訂貨卡片樣式（網站外觀設定）＋品牌 Logo */
+  const cardStyle = () => Object.assign({ head: '#E6F1FB', brand: 'logo', items: 'table' }, (X().site() || {}).card || {});
+  function brandMark(b, big) {
+    const el = X().el, src = (I && I.brandLogo || {})[b];
+    if (cardStyle().brand === 'logo' && src) return el('img', { class: 'blogo' + (big ? ' big' : ''), src: src, alt: b });
+    return el(big ? 'b' : 'span', { class: big ? '' : 'btext', text: b });
+  }
   const plus = (n) => { const d = new Date(Date.now() + n * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
   async function load(keepTab) {
@@ -140,7 +147,7 @@
       const n = draft.items.filter((x) => x.brand === b).length;
       return el('button', { class: 'bsel-b' + (draft.brand === b ? ' on' : ''), role: 'radio', 'aria-checked': String(draft.brand === b),
         onclick: () => { if (draft.brand === b) return; draft.brand = b; render(); } }, [
-        el('b', { text: b }),
+        brandMark(b, true),
         el('span', { class: 'small', text: '負責 PM：' + (pmOf(b) || '未指定') }),
         el('span', { class: 'small bsel-n', text: n ? '已加 ' + n + ' 項' : '' })]);
     })));
@@ -288,15 +295,21 @@
       if (o.status !== '已到貨') more.push(el('button', { class: 'copy', text: '取消此單', onclick: () => cancel(o) }));
       act.push(el('details', { class: 'omore' }, [el('summary', { class: 'copy', text: '⋯ 更多' }), el('div', { class: 'omore-m' }, more)]));
     }
+    const cs = cardStyle();
+    const hd = el('div', { class: 'ocard-hd' + (cs.head === 'none' ? ' plain' : '') }, [
+      cb ? el('label', { class: 'pickbox', title: '勾選後在下方更新狀態' }, [cb]) : null,
+      el('b', { class: 'oid', text: o.id }),
+      brandMark(o.brand, false),
+      el('span', { class: 'muted', text: '｜' }),
+      el('b', { text: o.at }),
+      mode === 'manage' ? el('span', { class: 'muted small', text: o.name }) : null,
+      el('span', { class: 'stag ' + (o.status === '已取消' ? 'muted' : o.status === '已到貨' ? 'ok' : 'info'), text: o.status }),
+      o.urgent ? el('span', { class: 'stag bad', text: '急件' }) : null
+    ]);
+    if (cs.head !== 'none') hd.style.background = cs.head;
     card = el('div', { class: 'ocard' + (o.late ? ' late' : '') + (o.urgent && o.status === '已登記' ? ' urg' : '') + (cb && cb.checked ? ' picked' : '') }, [
-      el('div', { class: 'ocard-top' }, [
-        cb ? el('label', { class: 'pickbox', title: '勾選後在下方更新狀態' }, [cb]) : null,
-        el('b', { text: o.id }),
-        el('span', { class: 'muted small', text: o.brand + '｜' + o.at + (mode === 'manage' ? '｜' + o.name : '') }),
-        o.urgent ? el('span', { class: 'stag bad', text: '急件' }) : null,
-        o.status === '已取消' ? el('span', { class: 'stag muted', text: '已取消' }) : null
-      ]),
-      el('div', { class: 'small', text: o.items.map((x) => x.model + ' × ' + x.qty + (x.ordered !== null && x.ordered !== undefined ? (x.ordered === x.qty ? '（已下訂）' : '（實際下訂 ' + x.ordered + '）') : '')).join('、') }),
+      hd,
+      itemsView(o, cs),
       el('div', { class: 'small' + (o.late ? ' warn' : ' muted'), text: [
         o.need ? '需求日 ' + o.need : '', o.sl ? 'Schedule Line ' + o.sl : '', o.eta ? '預計到台 ' + o.eta : '',
         o.arrived ? '已到貨 ' + o.arrived : '', o.late ? '⚠ 趕不上需求日' : ''].filter(Boolean).join('　') }),
@@ -306,6 +319,21 @@
       act.length ? el('div', { class: 'cust-act' }, act) : null
     ]);
     return card;
+  }
+
+  /** 訂了哪些型號：表格（型號｜品名｜申請｜下訂）或一行；品名欄跟著品牌的欄位設定 */
+  function itemsView(o, cs) {
+    const el = X().el;
+    const dn = (x) => (x.ordered === null || x.ordered === undefined ? '—' : String(x.ordered));
+    if (cs.items === 'line') return el('div', { class: 'small', text: o.items.map((x) => x.model + ' × ' + x.qty + (x.ordered !== null && x.ordered !== undefined && x.ordered !== x.qty ? '（實際下訂 ' + x.ordered + '）' : '')).join('、') });
+    const showName = !((I.brandCfg || {})[o.brand] && I.brandCfg[o.brand].name === false) && o.items.some((x) => x.name);
+    const head = ['型號'].concat(showName ? ['品名'] : []).concat(['申請', '下訂']);
+    return el('table', { class: 'oitems' }, [
+      el('thead', {}, [el('tr', {}, head.map((h, i) => el('th', { class: i >= head.length - 2 ? 'n' : '', text: h })))]),
+      el('tbody', {}, o.items.map((x) => el('tr', { class: x.ordered !== null && x.ordered !== undefined && x.ordered !== x.qty ? 'diff' : '' },
+        [el('td', { text: x.model + (x.custom ? '（清單外）' : '') })].concat(showName ? [el('td', { class: 'muted', text: x.name || '' })] : [])
+          .concat([el('td', { class: 'n', text: String(x.qty) }), el('td', { class: 'n', text: dn(x) })]))))
+    ]);
   }
 
   /** 進度追蹤（像宅配查件）：最新在最上面、亮色；舊的變灰。最上面一列虛線＝下一步在等誰。申請人和負責 PM 可以留言。 */
@@ -606,6 +634,50 @@
   }
 
   const mkey = (s) => String(s || '').replace(/\s+/g, '').toUpperCase();
+  /** 品牌 Logo：選品牌區塊、訂貨卡片標題列都用這張（管理者、該品牌 PM 可換） */
+  function logoBox(kind, body) {
+    const el = X().el, S = ST[kind];
+    const cur = (I.brandLogo || {})[S.brand] || S.logo || '';
+    const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml', hidden: true, 'aria-label': '選擇 ' + S.brand + ' Logo' });
+    const save = async (logo) => {
+      try {
+        await X().api('orders.brandlogo', { brand: S.brand, logo: logo });
+        I.brandLogo = I.brandLogo || {}; if (logo) I.brandLogo[S.brand] = logo; else delete I.brandLogo[S.brand];
+        S.logo = logo; X().toast(logo ? S.brand + ' Logo 已更新' : '已改回文字'); drawList(kind, body);
+      } catch (e) { X().toast(e.message); }
+    };
+    file.addEventListener('change', async () => {
+      const f = file.files[0]; file.value = ''; if (!f) return;
+      if (f.size > 5 * 1024 * 1024) { X().toast('圖片超過 5MB'); return; }
+      try { save(await shrinkLogo(f)); } catch (e) { X().toast('讀不了這張圖：' + e.message); }
+    });
+    return el('details', { class: 'help' }, [el('summary', { text: S.brand + ' Logo：' + (cur ? '已上傳' : '還沒上傳（目前顯示文字）') }),
+      el('div', { class: 'nrow' }, [cur ? el('img', { class: 'blogo big', src: cur, alt: S.brand + ' Logo' }) : el('b', { text: S.brand }),
+        el('button', { class: 'btn btn-outline', text: cur ? '更換 Logo' : '上傳 Logo', onclick: () => file.click() }),
+        cur ? el('button', { class: 'btn btn-ghost', text: '移除（改回文字）', onclick: () => save('') }) : null, file]),
+      el('p', { class: 'muted small', text: '建議用橫式、背景透明的 PNG。會自動縮小，顯示在「新增申請」的品牌區塊和每張訂貨卡片上。' })]);
+  }
+
+  /** Logo 縮成最大 240×80（等比例、透明背景） */
+  function shrinkLogo(f) {
+    return new Promise((ok, bad) => {
+      const img = new Image(), rd = new FileReader();
+      img.onload = () => {
+        const W = 240, H = 80, w0 = img.naturalWidth || W, h0 = img.naturalHeight || H, k = Math.min(1, W / w0, H / h0);
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+        const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+        let out = c.toDataURL('image/png');
+        if (out.length > 40000) out = c.toDataURL('image/webp', 0.9);
+        if (out.length > 45000) { bad(new Error('壓縮後還是太大')); return; }
+        ok(out);
+      };
+      img.onerror = () => bad(new Error('不是可以開的圖片'));
+      rd.onload = () => { img.src = rd.result; };
+      rd.onerror = () => bad(new Error('讀檔失敗'));
+      rd.readAsDataURL(f);
+    });
+  }
+
   /** 這個品牌要顯示的欄位（型號、啟用一定顯示；品名／類別／備註依品牌設定） */
   const shown = (kind, S, k) => kind !== 'models' || !S.cfg || k === 'model' || k === 'on' || S.cfg[k] !== false;
   const visCols = (kind, S) => KINDS[kind].cols.filter((c) => shown(kind, S, c.k));
@@ -672,6 +744,7 @@
         el('p', { class: 'muted small', text: '每個品牌可以不一樣，例如 ifi 不用品名、Shure 要品名。取消勾選的欄位：表格、匯入、業務選型號時都不顯示（試算表裡原本的資料會保留）。' }),
         el('div', { class: 'nrow' }, cks.map((x) => x[2]).concat([sv]))]);
       body.appendChild(box);
+      body.appendChild(logoBox(kind, body));
     }
     if (S.legacy) body.appendChild(el('p', { class: 'small warn', text: '這個品牌的型號目前在舊的「訂貨型號」分頁。按一次「儲存」就會搬到「訂貨型號-' + S.brand + '」。' }));
     if (S.other) body.appendChild(el('p', { class: 'small muted', text: '另外有 ' + S.other + ' 筆 ' + S.brand + ' 停產資料放在其他分頁或檔案，一樣有效，但不能在這裡改。' }));
