@@ -237,6 +237,7 @@
       msg.textContent = '';
       if (!draft.items.length) { msg.textContent = '請至少加一個型號'; return; }
       if (draft.items.some((x) => !(x.qty > 0))) { msg.textContent = '數量要大於 0'; return; }
+      if (draft.need && draft.need < plus(-1)) { msg.textContent = '需求日 ' + draft.need + ' 已經過了，請確認年份'; return; }
       send.disabled = true; send.textContent = '送出中…';
       try {
         draft.items.forEach((x) => { if (!x.brand) x.brand = draft.brand; });
@@ -303,41 +304,59 @@
     ]);
   }
 
-  /** 進度與留言：建立、PM 改狀態、交期、留言、取消，依時間排；申請人和負責 PM 可以留言 */
+  /** 進度追蹤（像宅配查件）：最新在最上面、亮色；舊的變灰。最上面一列虛線＝下一步在等誰。申請人和負責 PM 可以留言。 */
   function timeline(o) {
     const el = X().el;
-    const tl = o.tl || [];
-    const last = tl[tl.length - 1];
-    const msgs = tl.filter((x) => x.type === '留言').length;
-    const d = el('details', { class: 'otl' }, [el('summary', { text: '進度與留言（' + tl.length + '）' + (last ? '　最新 ' + last.at.slice(5, 16) + ' ' + (last.name ? last.name + '：' : '') + last.text.slice(0, 30) : '') })]);
-    const ul = el('ol', { class: 'otl-list' }, tl.map((x) => el('li', { class: 'otl-ev ' + (x.type === '留言' ? 'msg' : 'sys') + (x.pm ? ' pm' : '') }, [
-      el('span', { class: 'otl-at', text: x.at.slice(5, 16) }),
-      el('span', { class: 'otl-who', text: (x.pm ? 'PM ' : '') + (x.name || (x.pm ? '' : '申請人')) }),
-      el('span', { class: 'otl-tx', text: (x.type === '留言' ? '' : x.type === '狀態' ? '狀態 → ' : x.type === '交期' ? '交期：' : '') + x.text })
-    ])));
-    d.appendChild(ul);
+    const tl = (o.tl || []).slice().reverse();   // 新的在上面
+    const pmName = ((I.brandPm || {})[o.brand] || []).map((p) => p.name).join('、') || '品牌 PM';
+    const LABEL = { '建立': '已登記', '狀態': '', '交期': '交期確認', '下訂': '已下訂數量', '留言': '留言', '取消': '已取消' };
+    const next = o.status === '已登記' ? ['等待處理', pmName + ' 確認需求、通知原廠']
+      : o.status === '已通知訂貨 PM' ? ['等待下訂', pmName + ' 跟原廠下訂']
+      : o.status === '已下訂' ? (o.eta ? ['運送中', '預計 ' + o.eta + ' 到台'] : ['等待交期', '等原廠回 Schedule Line']) : null;
+    const box = el('div', { class: 'trk' });
+    box.appendChild(el('div', { class: 'trk-h' }, [el('span', { text: '時間' }), el('span', { text: '目前狀態' }), el('span', { text: '負責人' })]));
+    const rows = el('div', { class: 'trk-rows' });
+    if (next) rows.appendChild(el('div', { class: 'trk-r next' }, [
+      el('span', { class: 'trk-t', text: '下一步' }), el('span', { class: 'trk-dot' }),
+      el('span', { class: 'trk-s' }, [el('b', { text: next[0] }), el('small', { text: next[1] })]),
+      el('span', { class: 'trk-w', text: o.status === '已下訂' && o.eta ? '原廠' : pmName })]));
+    const LIMIT = 4;
+    tl.forEach((x, i) => {
+      const status = x.type === '狀態' ? x.text : LABEL[x.type] || x.type;
+      const detail = x.type === '狀態' ? '' : x.type === '建立' ? x.text.replace(/^送出申請(（急件）)?：?/, '') : x.text.replace(/^(跟原廠下訂：|已取消：?)/, '');
+      const r = el('div', { class: 'trk-r' + (i === 0 ? ' now' : '') + (x.type === '留言' ? ' msg' : '') + (i >= LIMIT ? ' more' : '') }, [
+        el('span', { class: 'trk-t', text: x.at.replace(/^\d{4}-/, '').replace('-', '/') }),
+        el('span', { class: 'trk-dot' }),
+        el('span', { class: 'trk-s' }, [el('b', { text: status }), detail ? el('small', { text: detail }) : null]),
+        el('span', { class: 'trk-w', text: x.name || (x.pm ? pmName : '申請人') })]);
+      rows.appendChild(r);
+    });
+    box.appendChild(rows);
+    if (tl.length > LIMIT) {
+      const t = el('button', { class: 'trk-more', text: '顯示全部 ' + tl.length + ' 筆' });
+      t.addEventListener('click', () => { const on = box.classList.toggle('all'); t.textContent = on ? '收起' : '顯示全部 ' + tl.length + ' 筆'; });
+      box.appendChild(t);
+    }
     if (o.canReply && o.status !== '已取消') {
       const inp = el('input', { maxlength: '500', placeholder: o.mine ? '問 PM，例如：客戶很急，能先調貨嗎？' : '回覆申請人，例如：已向原廠確認，預計下週出貨', 'aria-label': '留言給' + (o.mine ? '負責 PM' : '申請人') });
-      const send = el('button', { class: 'btn btn-outline', text: '送出' });
+      const send = el('button', { class: 'btn btn-outline', text: '留言' });
       const go = async () => {
         const t = inp.value.trim(); if (!t) return;
         send.disabled = true;
         try {
           await X().api('orders.reply', { id: o.id, text: t });
-          const me = X().me();
-          const nw = new Date(), p2 = (n) => String(n).padStart(2, '0');
-          tl.push({ at: nw.getFullYear() + '-' + p2(nw.getMonth() + 1) + '-' + p2(nw.getDate()) + ' ' + p2(nw.getHours()) + ':' + p2(nw.getMinutes()), type: '留言', text: t, name: me.name || me.email, pm: !o.mine || (I.pmBrands || []).indexOf(o.brand) >= 0 });
-          o.tl = tl; inp.value = '';
-          const nd = timeline(o); nd.open = true; d.replaceWith(nd);
+          const me = X().me(), nw = new Date(), p2 = (n) => String(n).padStart(2, '0');
+          (o.tl = o.tl || []).push({ at: nw.getFullYear() + '-' + p2(nw.getMonth() + 1) + '-' + p2(nw.getDate()) + ' ' + p2(nw.getHours()) + ':' + p2(nw.getMinutes()),
+            type: '留言', text: t, name: me.name || me.email, pm: !o.mine || (I.pmBrands || []).indexOf(o.brand) >= 0 });
+          box.replaceWith(timeline(o));
           X().toast('已送出，會通知' + (o.mine ? '負責 PM' : '申請人'));
         } catch (e) { X().toast(e.message); send.disabled = false; }
       };
       send.addEventListener('click', go);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) go(); });
-      d.appendChild(el('div', { class: 'otl-reply' }, [inp, send]));
+      box.appendChild(el('div', { class: 'otl-reply' }, [inp, send]));
     }
-    if (msgs && last && last.type === '留言') d.classList.add('has-new');
-    return d;
+    return box;
   }
 
   /** PM：跟原廠實際下訂幾台（每個品項；預設＝申請數量） */
