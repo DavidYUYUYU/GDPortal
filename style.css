@@ -440,3 +440,25 @@ details.guide summary{cursor:pointer;font-weight:700;font-size:16px}
 .trk.all .trk-r.more{display:grid}
 .trk-more{border:0;background:none;color:var(--blue);font-size:13px;padding:4px 0}
 @media (max-width:560px){.trk-h,.trk-r{grid-template-columns:74px 18px 1fr 70px}}
+
+/* v1.6.5 PM 勾選＋更新面板（手機、電腦都簡單） */
+.pickbox{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;background:#E8F1FF;border:1px solid #BFD6FF;cursor:pointer;flex:0 0 auto}
+.pickbox input{width:22px;height:22px;accent-color:var(--primary);cursor:pointer}
+.ocard.picked{background:#FFF8DB!important;box-shadow:inset 4px 0 0 #F2C94C}
+.ocard.picked .pickbox{background:#FFE89A;border-color:#F2C94C}
+.sv-bar.bb{flex-direction:column;align-items:stretch;gap:10px;max-width:640px;margin:0 auto;left:0;right:0;border-radius:16px 16px 0 0}
+.bb-top{display:flex;align-items:center;justify-content:space-between}
+.bb-top b{font-size:15px}
+.bb-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.bb-seg button{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:600}
+.bb-seg button.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.bb-sl{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.sv-bar.bb input{min-height:44px;width:100%}
+.bb-go{width:100%;justify-content:center;height:48px;font-size:16px}
+.cust-act .copy{font-size:13px}
+body:has(#sv-bar) .main{padding-bottom:340px}
+
+details.omore{position:relative;display:inline-block}
+details.omore summary{list-style:none;cursor:pointer}
+details.omore summary::-webkit-details-marker{display:none}
+.omore-m{position:absolute;left:0;top:calc(100% + 4px);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:4px;z-index:6;box-shadow:0 6px 20px rgba(20,24,31,.12);min-width:130px}

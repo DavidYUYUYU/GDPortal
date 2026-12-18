@@ -277,14 +277,20 @@
     const el = X().el;
     const cb = mode === 'manage' && o.canEdit && o.status !== '已取消' && o.status !== '已到貨'
       ? el('input', { type: 'checkbox', 'aria-label': '選擇 ' + o.id }) : null;
-    if (cb) { cb.checked = !!picked[o.id]; cb.addEventListener('change', () => { if (cb.checked) picked[o.id] = true; else delete picked[o.id]; bulkBar(); }); }
+    let card = null;
+    if (cb) { cb.checked = !!picked[o.id]; cb.addEventListener('change', () => { if (cb.checked) picked[o.id] = o.status; else delete picked[o.id]; if (card) card.classList.toggle('picked', cb.checked); bulkBar(); }); }
     const act = [];
     if (mode === 'mine' && o.mine && o.status === '已登記') act.push(el('button', { class: 'copy', text: '取消申請', onclick: () => cancel(o) }));
-    if (mode === 'manage' && o.canEdit && o.status !== '已取消') act.push(el('button', { class: 'copy', text: '填下訂數量', onclick: (e) => qtyForm(o, e.target) }));
-    if (mode === 'manage' && o.canEdit && o.status !== '已取消' && o.status !== '已到貨') act.push(el('button', { class: 'copy', text: '取消此單', onclick: () => cancel(o) }));
-    return el('div', { class: 'ocard' + (o.late ? ' late' : '') + (o.urgent && o.status === '已登記' ? ' urg' : '') }, [
+    if (o.canReply && o.status !== '已取消') act.push(el('button', { class: 'copy', text: '留言', onclick: (e) => { const r = e.target.closest('.ocard').querySelector('.otl-reply'); if (r) { r.hidden = !r.hidden; if (!r.hidden) r.querySelector('input').focus(); } } }));
+    if (mode === 'manage' && o.canEdit && o.status !== '已取消') {   // 少用的功能收進「更多」，畫面保持乾淨
+      const more = [el('button', { class: 'copy', text: '填下訂數量', onclick: (e) => qtyForm(o, e.target) })];
+      const ad = addable(o, mode); if (ad) Array.from(ad.querySelectorAll('button')).forEach((x) => more.push(x));
+      if (o.status !== '已到貨') more.push(el('button', { class: 'copy', text: '取消此單', onclick: () => cancel(o) }));
+      act.push(el('details', { class: 'omore' }, [el('summary', { class: 'copy', text: '⋯ 更多' }), el('div', { class: 'omore-m' }, more)]));
+    }
+    card = el('div', { class: 'ocard' + (o.late ? ' late' : '') + (o.urgent && o.status === '已登記' ? ' urg' : '') + (cb && cb.checked ? ' picked' : '') }, [
       el('div', { class: 'ocard-top' }, [
-        cb,
+        cb ? el('label', { class: 'pickbox', title: '勾選後在下方更新狀態' }, [cb]) : null,
         el('b', { text: o.id }),
         el('span', { class: 'muted small', text: o.brand + '｜' + o.at + (mode === 'manage' ? '｜' + o.name : '') }),
         o.urgent ? el('span', { class: 'stag bad', text: '急件' }) : null,
@@ -297,9 +303,9 @@
       o.cust || o.note || o.cancel ? el('div', { class: 'muted small', text: [o.cust ? '客戶／專案：' + o.cust : '', o.note ? '備註：' + o.note : '', o.cancel ? '取消原因：' + o.cancel : ''].filter(Boolean).join('　') }) : null,
       el('div', { class: 'muted small', text: '負責 PM：' + (((I.brandPm || {})[o.brand] || []).map((p) => p.name).join('、') || '未指定') }),
       timeline(o),
-      addable(o, mode),
       act.length ? el('div', { class: 'cust-act' }, act) : null
     ]);
+    return card;
   }
 
   /** 進度追蹤（像宅配查件）：最新在最上面、亮色；舊的變灰。最上面一列虛線＝下一步在等誰。申請人和負責 PM 可以留言。 */
@@ -318,7 +324,7 @@
       el('span', { class: 'trk-t', text: '下一步' }), el('span', { class: 'trk-dot' }),
       el('span', { class: 'trk-s' }, [el('b', { text: next[0] }), el('small', { text: next[1] })]),
       el('span', { class: 'trk-w', text: o.status === '已下訂' && o.eta ? '原廠' : pmName })]));
-    const LIMIT = 4;
+    const LIMIT = 2;   // 平常只看最新兩筆，其他按「顯示全部」
     tl.forEach((x, i) => {
       const status = x.type === '狀態' ? x.text : LABEL[x.type] || x.type;
       const detail = x.type === '狀態' ? '' : x.type === '建立' ? x.text.replace(/^送出申請(（急件）)?：?/, '') : x.text.replace(/^(跟原廠下訂：|已取消：?)/, '');
@@ -352,7 +358,8 @@
       };
       send.addEventListener('click', go);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) go(); });
-      box.appendChild(el('div', { class: 'otl-reply' }, [inp, send]));
+      const rb = el('div', { class: 'otl-reply' }, [inp, send]); rb.hidden = true;
+      box.appendChild(rb);
     }
     return box;
   }
@@ -409,25 +416,39 @@
     bulkBar();
   }
 
+  /** 勾選後的更新面板：狀態預設＝下一步；選「已下訂」才出現交期；備註選填（會記在進度、通知業務） */
   function bulkBar() {
     const el = X().el;
     let b = document.getElementById('sv-bar'); if (b) b.remove();
     const ids = Object.keys(picked);
     if (!ids.length || tab !== 'manage') return;
-    const st = el('select', { 'aria-label': '改成哪個狀態' }, STEP.slice(1).map((s) => el('option', { value: s, text: s })));
-    const sl = el('input', { type: 'date', 'aria-label': 'Schedule Line', title: 'Schedule Line（選填）' });
-    const go = el('button', { class: 'btn btn-primary', text: '套用' });
+    const cur = ids.map((id) => STEP.indexOf(picked[id]));
+    const nextI = Math.min(3, Math.max(1, Math.min.apply(null, cur) + 1));
+    let st = STEP[nextI];
+    const LBL = { '已通知訂貨 PM': '已通知原廠', '已下訂': '已下訂', '已到貨': '已到貨' };
+    const seg = el('div', { class: 'bb-seg', role: 'radiogroup', 'aria-label': '改成哪個狀態' });
+    const sl = el('input', { type: 'date', 'aria-label': 'Schedule Line（原廠出貨日，選填）' });
+    const slBox = el('label', { class: 'bb-sl' }, ['交期 Schedule Line（選填）', sl]);
+    const note = el('input', { maxlength: '300', placeholder: '備註（選填）例如：原廠缺貨，改 1/20 出', 'aria-label': '備註，會通知業務' });
+    const go = el('button', { class: 'btn btn-primary bb-go' });
+    function drawSeg() {
+      seg.textContent = '';
+      STEP.slice(1).forEach((x) => seg.appendChild(el('button', { type: 'button', class: st === x ? 'on' : '', role: 'radio', 'aria-checked': String(st === x), text: LBL[x],
+        onclick: () => { st = x; drawSeg(); } })));
+      slBox.hidden = st !== '已下訂';
+      go.textContent = '更新 ' + ids.length + ' 張為「' + LBL[st] + '」';
+    }
     go.addEventListener('click', async () => {
       go.disabled = true;
       try {
-        const r = await X().api('orders.update', { ids: ids, status: st.value, sl: sl.value });
-        picked = {}; X().toast('已更新 ' + r.updated + ' 張，已通知申請人'); load(true);
+        const r = await X().api('orders.update', { ids: ids, status: st, sl: st === '已下訂' ? sl.value : '', note: note.value.trim() });
+        picked = {}; X().toast('已更新 ' + r.updated + ' 張，已通知業務'); load(true);
       } catch (e) { X().toast(e.message); go.disabled = false; }
     });
-    b = el('div', { id: 'sv-bar', class: 'sv-bar wrap' }, [
-      el('span', { text: '已選 ' + ids.length + ' 張' }), st,
-      el('label', { class: 'small sl' }, ['Schedule Line', sl]), go,
-      el('button', { class: 'btn btn-ghost', text: '清除', onclick: () => { picked = {}; render(); } })
+    drawSeg();
+    b = el('div', { id: 'sv-bar', class: 'sv-bar bb' }, [
+      el('div', { class: 'bb-top' }, [el('b', { text: '已選 ' + ids.length + ' 張' }), el('button', { class: 'btn btn-ghost', text: '取消勾選', onclick: () => { picked = {}; render(); } })]),
+      seg, slBox, note, go
     ]);
     document.body.appendChild(b);
   }
