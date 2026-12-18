@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v1.6.5
+/* GD 業務總入口 前端 v1.6.6
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -489,7 +489,11 @@
   function ensureStock() {
     if (!D.stock || !D.stock.lazy) return Promise.resolve();
     if (!stockLoading) {
-      stockLoading = api('stock.get').then((st) => { D.stock = st || { error: '沒有庫存資料' }; })
+      stockLoading = api('stock.get').then((st) => {
+        D.stock = st || { error: '沒有庫存資料' };
+        // 庫存查詢讀到的檔案比提醒條新：以實際讀到的為準，提醒條馬上收掉
+        if (D.stkCheck && D.stock.stamp && D.stock.stamp >= D.stkCheck.expected) { D.stkCheck.stale = false; D.stkCheck.stamp = D.stock.stamp; stkAlert(); }
+      })
         .catch((e) => { D.stock = { error: '庫存檔讀取失敗：' + e.message }; })
         .then(() => { renderSections(); const q = $('q').value; if (q.trim()) search(q); });
     }
