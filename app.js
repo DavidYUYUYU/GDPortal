@@ -1,4 +1,4 @@
-/* GD 業務總入口 前端 v1.1.0
+/* GD 業務總入口 前端 v1.2.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
@@ -114,7 +114,7 @@
   }
   function saveSnap(d) {
     try {
-      const copy = Object.assign({}, d, { stock: d.stock ? { lazy: true } : null, timing: null, canCustomer: false });
+      const copy = Object.assign({}, d, { stock: d.stock ? { lazy: true } : null, timing: null, roundTrip: null, canCustomer: false });
       localStorage.setItem(SNAP_KEY, JSON.stringify({ email: tokenEmail(token), at: Date.now(), d: copy }));
     } catch (e) { /* 存不了就算了 */ }
   }
@@ -165,7 +165,9 @@
     }
     let fresh;
     try {
+      const t0 = performance.now();
       fresh = await api('bootstrap');
+      if (fresh && fresh.timing) fresh.roundTrip = Math.round(performance.now() - t0);
     } catch (e) {
       if (!snap) $('sections').textContent = '';
       if ($('login').hidden && !snap) showLogin(e.message === 'expired' ? '' : '無法載入：' + e.message);
@@ -203,7 +205,11 @@
     $('me-avatar').textContent = (D.me.name || '?').slice(0, 2).toUpperCase();
     $('btn-order').hidden = !D.sections.some((s) => s.id === 'core');
     $('btn-order').href = '#orders/new';
-    $('ver').textContent = D.version ? '版本 ' + D.version + (D.timing ? '｜載入耗時 ' + Object.keys(D.timing).map((k) => k + ' ' + D.timing[k] + 'ms').join('、') : '') : '';
+    const tk = D.timing ? Object.keys(D.timing) : [];
+    // 伺服器的計時是累計的：最後一個數字＝伺服器總共花的時間；總等待＝從送出到收到（含網路和 Apps Script 啟動）
+    const srv = tk.length ? D.timing[tk[tk.length - 1]] : 0;
+    $('ver').textContent = D.version ? '版本 ' + D.version + (D.roundTrip ? '｜總等待 ' + (D.roundTrip / 1000).toFixed(1) + ' 秒（讀資料 ' + (srv / 1000).toFixed(1) + ' 秒、網路與 Apps Script ' + (Math.max(0, D.roundTrip - srv) / 1000).toFixed(1) + ' 秒）' : '') +
+      (tk.length ? '｜明細（累計）' + tk.map((k) => k + ' ' + D.timing[k] + 'ms').join('、') : '') : '';
     $('foot').textContent = '隱藏的區塊可以在右上角「版面設定」打開';
   }
 
