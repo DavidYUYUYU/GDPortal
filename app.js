@@ -1,10 +1,11 @@
-/* GD 業務總入口 前端 v1.7.0
+/* GD 業務總入口 前端 v1.7.1
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
  * - 連結只接受 https。
  */
 (function () {
+  const FRONT_VER = 'v1.7.1';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -287,7 +288,7 @@
     const tk = D.timing ? Object.keys(D.timing) : [];
     // 伺服器的計時是累計的：最後一個數字＝伺服器總共花的時間；總等待＝從送出到收到（含網路和 Apps Script 啟動）
     const srv = tk.length ? D.timing[tk[tk.length - 1]] : 0;
-    $('ver').textContent = D.version ? '版本 ' + D.version + (D.roundTrip ? '｜總等待 ' + (D.roundTrip / 1000).toFixed(1) + ' 秒（讀資料 ' + (srv / 1000).toFixed(1) + ' 秒、網路與 Apps Script ' + (Math.max(0, D.roundTrip - srv) / 1000).toFixed(1) + ' 秒）' : '') +
+    $('ver').textContent = D.version ? '版本 後端 ' + D.version + '／前端 ' + FRONT_VER + (FRONT_VER !== D.version ? '（不一致：網頁還沒更新，請重新整理）' : '') + (D.roundTrip ? '｜總等待 ' + (D.roundTrip / 1000).toFixed(1) + ' 秒（讀資料 ' + (srv / 1000).toFixed(1) + ' 秒、網路與 Apps Script ' + (Math.max(0, D.roundTrip - srv) / 1000).toFixed(1) + ' 秒）' : '') +
       (tk.length ? '｜明細（累計）' + tk.map((k) => k + ' ' + D.timing[k] + 'ms').join('、') : '') : '';
     $('foot').textContent = '隱藏的區塊可以在右上角「版面設定」打開';
   }
