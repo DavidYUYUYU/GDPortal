@@ -279,7 +279,6 @@
       ? el('input', { type: 'checkbox', 'aria-label': '選擇 ' + o.id }) : null;
     if (cb) { cb.checked = !!picked[o.id]; cb.addEventListener('change', () => { if (cb.checked) picked[o.id] = true; else delete picked[o.id]; bulkBar(); }); }
     const act = [];
-    if (o.late && mode === 'mine') act.push(el('a', { class: 'copy line', href: lineLink(o), target: '_blank', rel: 'noopener noreferrer', text: 'LINE 追蹤' }));
     if (mode === 'mine' && o.mine && o.status === '已登記') act.push(el('button', { class: 'copy', text: '取消申請', onclick: () => cancel(o) }));
     if (mode === 'manage' && o.canEdit && o.status !== '已取消') act.push(el('button', { class: 'copy', text: '填下訂數量', onclick: (e) => qtyForm(o, e.target) }));
     if (mode === 'manage' && o.canEdit && o.status !== '已取消' && o.status !== '已到貨') act.push(el('button', { class: 'copy', text: '取消此單', onclick: () => cancel(o) }));
@@ -292,7 +291,6 @@
         o.status === '已取消' ? el('span', { class: 'stag muted', text: '已取消' }) : null
       ]),
       el('div', { class: 'small', text: o.items.map((x) => x.model + ' × ' + x.qty + (x.ordered !== null && x.ordered !== undefined ? (x.ordered === x.qty ? '（已下訂）' : '（實際下訂 ' + x.ordered + '）') : '')).join('、') }),
-      o.status !== '已取消' ? progress(o) : null,
       el('div', { class: 'small' + (o.late ? ' warn' : ' muted'), text: [
         o.need ? '需求日 ' + o.need : '', o.sl ? 'Schedule Line ' + o.sl : '', o.eta ? '預計到台 ' + o.eta : '',
         o.arrived ? '已到貨 ' + o.arrived : '', o.late ? '⚠ 趕不上需求日' : ''].filter(Boolean).join('　') }),
@@ -469,9 +467,9 @@
         ['加型號', '打型號搜尋，或點類別按鈕瀏覽，點一下加入；清單裡沒有的型號，點「直接加入」也可以（會標「清單外」）。用 − ＋ 調數量。'],
         ['填需求資訊', '需求日＝客戶要的日期（選填，PM 會看這個排優先）；客戶或專案、備註選填。真的很急再勾「急件」，會立刻寄 Email 給 PM。'],
         ['送出', '混了不同品牌會自動拆成幾張單，各自通知該品牌 PM。單號會顯示在畫面上。'],
-        ['追進度', '「我的申請」每張單有進度條（已登記 → 已通知訂貨 PM → 已下訂 → 已到貨）和預計到台日。點「進度與留言」看完整時間軸。'],
-        ['問 PM', '在「進度與留言」底下打字送出，PM 會收到通知；PM 回覆你也會收到。'],
-        ['趕不上需求日', '預計到台晚於需求日，卡片會變紅並出現「LINE 追蹤」，可以直接用 LINE 問。'],
+        ['追進度', '「我的申請」每張單有進度追蹤表（像宅配查件）：最上面是「下一步」在等誰，下面是每一步的時間、狀態、負責人，最新的是綠色。'],
+        ['問 PM', '在進度表底下打字按「留言」，PM 會收到通知；PM 回覆你也會收到。'],
+        ['趕不上需求日', '預計到台晚於需求日，卡片會變紅並標「⚠ 趕不上需求日」，可以在進度底下留言問 PM。'],
         ['取消', 'PM 還沒處理（已登記）前可以自己按「取消申請」；之後要取消請在留言跟 PM 說。']
       ])
     ]));
@@ -483,7 +481,7 @@
         ['通知原廠／下訂', '勾選要處理的單（可以一次勾多張），下方出現操作列：狀態選「已通知訂貨 PM」或「已下訂」，按「套用」。系統自動記下時間並通知業務。'],
         ['填實際下訂數量', '原廠只給部分、或你調整了數量：在那張單按「填下訂數量」，輸入實際跟原廠訂的台數，按「儲存下訂數量」。跟申請不同會自動通知業務，卡片顯示「實際下訂 2」。'],
         ['填交期（到貨時間）', '原廠回 Schedule Line 後：勾選單 → 狀態選「已下訂」→ 操作列的 Schedule Line 填日期 → 套用。系統自動加「到台天數」（系統設定，預設 14 天）算出「預計到台日」，業務馬上看得到；晚於需求日會標紅提醒。交期改了就再填一次。'],
-        ['回覆業務', '在單上的「進度與留言」打字回覆（例如原廠缺貨、改替代型號），業務會收到通知。'],
+        ['回覆業務', '在單上進度表底下打字按「留言」（例如原廠缺貨、改替代型號），業務會收到通知。'],
         ['到貨', '貨到台灣後勾選單 → 狀態選「已到貨」→ 套用，業務會收到通知，單子就結案。'],
         ['取消', '原廠停產或業務不要了：按「取消此單」並寫原因，業務會收到通知。'],
         ['型號與停產', '「型號清單」管理業務能選哪些型號（可以匯入 CSV）；「停產清單」裡的型號，業務選型號時會自動隱藏。'],
