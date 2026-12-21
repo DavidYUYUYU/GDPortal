@@ -1,11 +1,11 @@
-/* GD 業務總入口 前端 v1.7.8
+/* GD 業務總入口 前端 v1.7.9
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.7.8';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.7.9';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
