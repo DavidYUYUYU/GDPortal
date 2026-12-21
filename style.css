@@ -538,3 +538,18 @@ table.oitems tr.diff td{color:#92400E;font-weight:600}
 .login-prev{border-radius:12px;padding:24px 12px;display:flex;justify-content:center;background:var(--bg)}
 .login-prev .login-card{max-width:320px;pointer-events:none}
 .login .logo-text,.login-prev .logo-text{display:flex!important}
+
+/* ---------- Logo 大小（網站外觀可調；橫的 Logo 照比例） ---------- */
+:root{--logo-h:40px;--login-logo-h:72px}
+.logo-mark{width:var(--logo-h);height:var(--logo-h);font-size:calc(var(--logo-h) * .38)}
+.logo-mark.img{width:auto;min-width:var(--logo-h);max-width:280px;border-radius:0}
+.logo-mark.img img{width:auto;height:100%;max-width:280px}
+.login .logo,.login-prev .logo{flex-direction:column;gap:8px}
+.login .logo-mark,.login-prev .logo-mark{width:var(--login-logo-h);height:var(--login-logo-h);font-size:calc(var(--login-logo-h) * .36);border-radius:12px}
+.login .logo-mark.img,.login-prev .logo-mark.img{width:auto;max-width:300px;border-radius:0}
+.login .logo-mark.img img,.login-prev .logo-mark.img img{max-width:300px}
+.login .logo-text,.login-prev .logo-text{align-items:center}
+.logo-only .logo-text{display:none!important}
+.site-prev.logo-only .logo-text,.login-prev.logo-only .logo-text{display:none!important}
+@media (max-width:640px){.topbar .logo-mark{width:min(var(--logo-h),40px);height:min(var(--logo-h),40px)}.topbar .logo-mark.img{width:auto;max-width:120px}}
+.site-prev:not(.logo-only) .logo-text,.login-prev:not(.logo-only) .logo-text{display:flex!important}

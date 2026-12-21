@@ -1,11 +1,11 @@
-/* GD 業務總入口 前端 v1.7.5
+/* GD 業務總入口 前端 v1.7.6
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.7.5';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.7.6';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -201,7 +201,19 @@
     const ltext = String((has('loginText') ? s.loginText : prev.loginText) || '').slice(0, 60);
     const lbg = /^#[0-9a-fA-F]{6}$/.test((has('loginBg') ? s.loginBg : prev.loginBg) || '') ? (has('loginBg') ? s.loginBg : prev.loginBg) : '';
     applyLogin(limg, ltext, lbg);
-    try { localStorage.setItem('gd_site', JSON.stringify({ name: name, sub: sub, logo: logo, theme: theme, loginImg: limg, loginText: ltext, loginBg: lbg })); } catch (e) { /* 存不了就算了 */ }
+    const ls = applyLogoStyle(has('logoStyle') ? s.logoStyle : prev.logoStyle);
+    try { localStorage.setItem('gd_site', JSON.stringify({ name: name, sub: sub, logo: logo, theme: theme, loginImg: limg, loginText: ltext, loginBg: lbg, logoStyle: ls })); } catch (e) { /* 存不了就算了 */ }
+  }
+  /** Logo 高度（頂端列、登入畫面）、Logo 已含品牌字就藏文字 */
+  function applyLogoStyle(c, node) {
+    c = c || {};
+    const n = (v, lo, hi, d) => { v = Math.round(Number(v)); return isFinite(v) && v >= lo && v <= hi ? v : d; };
+    const st = { h: n(c.h, 28, 64, 40), lh: n(c.lh, 40, 140, 72), hideText: c.hideText === true };
+    const t = node || document.documentElement;
+    t.style.setProperty('--logo-h', st.h + 'px');
+    t.style.setProperty('--login-logo-h', st.lh + 'px');
+    t.classList.toggle('logo-only', st.hideText);
+    return st;
   }
   const LOGIN_IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/;
   function applyLogin(img, text, bg) {
@@ -981,7 +993,7 @@
   }
   window.addEventListener('beforeunload', (e) => { if (Object.keys(stores).some((k) => stores[k].dirty())) { Object.keys(stores).forEach((k) => stores[k].flush()); e.preventDefault(); e.returnValue = ''; } });
 
-  window.GDX = { applySite: applySite, applyTheme: applyTheme, site: () => (D && D.site) || {}, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
+  window.GDX = { applySite: applySite, applyLogoStyle: applyLogoStyle, applyTheme: applyTheme, site: () => (D && D.site) || {}, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
     loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; }, isAdmin: () => !!(D && D.me.role === '管理者') };
 
   document.addEventListener('DOMContentLoaded', () => { try { const s = JSON.parse(localStorage.getItem('gd_site') || 'null'); if (s) applySite(s); } catch (e) { /* 沒存過 */ } bind(); initGsi(); });

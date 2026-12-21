@@ -227,7 +227,22 @@
       el('button', { class: 'btn btn-outline', text: '上傳 Logo 圖片', onclick: () => file.click() }),
       el('button', { class: 'btn btn-ghost', text: '改回文字 Logo', onclick: () => { logo = ''; draw(); } }), file
     ]));
-    body.appendChild(el('p', { class: 'muted small', text: '建議用正方形、背景透明的 PNG。沒有圖片時，會用名稱的前兩個字母當 Logo。' }));
+    body.appendChild(el('p', { class: 'muted small', text: '建議用背景透明的 PNG，橫的、方的都可以（會照原本比例顯示）。沒有圖片時，會用名稱的前兩個字母當 Logo。' }));
+    // Logo 大小：頂端列、登入畫面分開調；Logo 已有品牌字可以藏文字
+    const lst = Object.assign({ h: 40, lh: 72, hideText: false }, S.logoStyle || {});
+    const lsApply = () => { X().applyLogoStyle(lst, prev); try { X().applyLogoStyle(lst, lPrev); } catch (e) { /* 登入預覽還沒建好 */ } };
+    const lsRng = (label, key, lo, hi, step) => {
+      const v = el('span', { class: 'small', text: lst[key] + 'px' });
+      const r = el('input', { type: 'range', min: String(lo), max: String(hi), step: String(step), 'aria-label': label });
+      r.value = String(lst[key]);
+      r.addEventListener('input', () => { lst[key] = Math.round(Number(r.value)); v.textContent = lst[key] + 'px'; lsApply(); });
+      return el('div', { class: 'nrow' }, [el('span', { class: 'small', text: label }), r, v]);
+    };
+    const hideCk = el('input', { type: 'checkbox', 'aria-label': 'Logo 已含品牌字，隱藏文字名稱' }); hideCk.checked = !!lst.hideText;
+    hideCk.addEventListener('change', () => { lst.hideText = hideCk.checked; lsApply(); });
+    body.appendChild(lsRng('頂端列 Logo 高度', 'h', 28, 64, 2));
+    body.appendChild(lsRng('登入畫面 Logo 高度', 'lh', 40, 140, 4));
+    body.appendChild(el('label', { class: 'ck' }, [hideCk, 'Logo 已含品牌字（不顯示旁邊的名稱和副標）']));
     // 配色：改了馬上套到整個網頁預覽，按「儲存」才會存到後端
     const DEF = { primary: '#14181F', onPrimary: '#FFFFFF', ink: '#14181F', muted: '#5B6472', bg: '#F4F5F7', card: '#FFFFFF', link: '#1D4ED8', line: '#E3E6EB' };
     const LBL = { primary: '主要按鈕、已選取的分頁', onPrimary: '主要按鈕上的文字', ink: '內文文字', muted: '次要文字（說明、小字）', bg: '頁面背景', card: '卡片背景', link: '連結文字', line: '框線' };
@@ -381,7 +396,7 @@
     body.appendChild(field('歡迎文字', ltext, '登入按鈕上面那行字，空白就用「請用公司授權的 Google 帳號登入」'));
     body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: '背景色' }), lBgSeg, lBgPick]));
     body.appendChild(lPrev);
-    lBgDraw(); lDraw();
+    lBgDraw(); lDraw(); lsApply();
     body.appendChild(field('網站名稱', name, '左上角粗體那行，例如 GD audio'));
     body.appendChild(field('副標', sub, '名稱下面那行小字，例如 業務總入口'));
     const save = el('button', { class: 'btn btn-primary big', text: '儲存' });
@@ -389,7 +404,7 @@
       save.disabled = true;
       try {
         const t = {}; Object.keys(theme).forEach((k) => { if (theme[k] && theme[k] !== DEF[k]) t[k] = theme[k]; });
-        const r = await X().api('admin.siteSave', { name: name.value.trim(), sub: sub.value.trim(), logo: logo, theme: t, card: card, loginImg: loginImg, loginText: ltext.value.trim(), loginBg: loginBg });
+        const r = await X().api('admin.siteSave', { name: name.value.trim(), sub: sub.value.trim(), logo: logo, theme: t, card: card, loginImg: loginImg, loginText: ltext.value.trim(), loginBg: loginBg, logoStyle: lst });
         const st = X().site(); if (st) st.card = r.card;
         S = r;
         X().applySite(r); X().toast('已儲存，其他人重新整理後就會看到');
@@ -426,21 +441,22 @@
     });
   }
 
-  /** 圖片縮成 128×128（等比例置中，透明背景），先試 PNG，太大改 WebP */
+  /** Logo 圖片：照原本比例，高最多 160、寬最多 640（橫的 Logo 不會被裁成正方形），壓到 45KB 以內 */
   function shrink(f) {
     return new Promise((ok, bad) => {
       const img = new Image(), rd = new FileReader();   // 用 data URL（網頁的安全設定不允許 blob: 圖片）
       img.onload = () => {
-        const N = 128, c = document.createElement('canvas'); c.width = N; c.height = N;
-        const k = Math.min(N / (img.naturalWidth || N), N / (img.naturalHeight || N));
-        const w = Math.round((img.naturalWidth || N) * k), h = Math.round((img.naturalHeight || N) * k);
-        const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
-        g.drawImage(img, (N - w) / 2, (N - h) / 2, w, h);
-        let out = c.toDataURL('image/png');
-        if (out.length > 40000) out = c.toDataURL('image/webp', 0.85);
-        if (!/^data:image\/(png|webp)/.test(out) || out.length > 40000) out = c.toDataURL('image/jpeg', 0.85);
-        if (out.length > 45000) { bad(new Error('壓縮後還是太大')); return; }
-        ok(out);
+        const W = img.naturalWidth || 160, H = img.naturalHeight || 160;
+        let k = Math.min(1, 160 / H, 640 / W);
+        for (let t = 0; t < 6; t++) {
+          const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
+          const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+          let out = c.toDataURL('image/png');                       // PNG 保留透明背景
+          if (out.length > 45000) out = c.toDataURL('image/webp', 0.9);
+          if (out.length <= 45000 && /^data:image\/(png|webp|jpeg)/.test(out)) { ok(out); return; }
+          k *= 0.8;
+        }
+        bad(new Error('壓縮後還是太大'));
       };
       img.onerror = () => bad(new Error('不是可以開的圖片'));
       rd.onload = () => { img.src = rd.result; };
