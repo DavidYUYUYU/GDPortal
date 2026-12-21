@@ -595,3 +595,17 @@ table.oitems tr.diff td{color:#92400E;font-weight:600}
 .bt-demo .bsel-b{min-height:80px}
 .bt-demo .sendbar{position:static;margin:0}
 .bt-demo .ocard.bt{margin:0}
+
+/* ---------- 讀取中：畫面中央圓形進度條 ---------- */
+.ld-ov{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.72);opacity:1;transition:opacity .3s}
+.ld-ov[hidden]{display:none}
+.ld-ov.out{opacity:0}
+.ld-box{background:var(--card,#fff);border:1px solid var(--line,#e5e7eb);border-radius:16px;padding:22px 28px;display:flex;flex-direction:column;align-items:center;gap:8px;min-width:220px;box-shadow:0 10px 30px rgba(0,0,0,.08)}
+.ld-ring{position:relative;width:104px;height:104px}
+.ld-ring svg{transform:rotate(-90deg);display:block}
+.ld-track{stroke:var(--line,#E5E7EB)}
+.ld-arc{stroke:var(--primary,#111827);transition:stroke-dashoffset .15s linear}
+.ld-pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:var(--ink,#111)}
+.ld-t1{font-size:15px;font-weight:700;color:var(--ink,#111)}
+.ld-t2{font-size:12px;color:var(--muted,#6b7280);min-height:16px}
+@media (prefers-reduced-motion:reduce){.ld-arc,.ld-ov{transition:none}}

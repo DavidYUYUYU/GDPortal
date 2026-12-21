@@ -1,11 +1,11 @@
-/* GD 業務總入口 前端 v1.7.9
+/* GD 業務總入口 前端 v1.8.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.7.9';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.8.0';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -127,8 +127,100 @@
 
   /* ---------- API ---------- */
 
-  async function api(action, data) {
+  /* ---------- 讀取中：畫面中央的圓形進度條（顏色跟網站主色） ----------
+   * 後端是一次回傳，沒辦法回報真正的百分比：先慢慢往上估（越接近 90% 越慢），資料回來才跳到 100%。
+   * 0.3 秒內就完成的不顯示，免得一直閃；背景自動更新的（通知、偏好、打字搜尋）不顯示。 */
+  const LOAD_SILENT = /^(notify\.list|notify\.read|store\.get|store\.set|savePrefs|customerSearch)$/;
+  const LOAD_TITLE = {
+    bootstrap: '載入首頁', 'stock.get': '讀取庫存表', 'stock.level': '讀取庫存水位', 'price.list': '讀取價格表', 'eol.list': '讀取停產清單',
+    'orders.init': '讀取訂貨資料', 'orders.list': '讀取訂貨申請', 'orders.create': '送出訂貨申請', 'orders.update': '更新訂貨狀態',
+    'orders.export': '匯出 Excel', 'samples.list': '讀取樣品', 'admin.list': '讀取帳號與權限', 'admin.site': '讀取網站外觀', 'admin.siteSave': '儲存網站外觀',
+    'stock.cfgSave': '儲存水位設定', 'stock.whSave': '儲存倉庫設定', 'stock.salesUpload': '上傳業績表'
+  };
+  const LOAD_STEPS = {
+    'stock.level': [[0, '連線中…'], [15, '讀取業績表'], [45, '讀取庫存表'], [75, '計算水位']],
+    bootstrap: [[0, '連線中…'], [20, '確認帳號權限'], [45, '讀取首頁資料'], [80, '整理畫面']],
+    'stock.get': [[0, '連線中…'], [25, '讀取今天的庫存表'], [80, '整理畫面']]
+  };
+  const LOAD_TAU = { 'stock.level': 4500, bootstrap: 3000, 'stock.get': 3000, 'price.list': 2500, 'orders.export': 3000, 'stock.salesUpload': 5000 };
+  const LD = { jobs: [], el: null, timer: 0, tick: 0, hideT: 0 };
+  function loadEl() {
+    if (LD.el) return LD.el;
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 104 104'); svg.setAttribute('width', '104'); svg.setAttribute('height', '104'); svg.setAttribute('aria-hidden', 'true');
+    const c1 = document.createElementNS(NS, 'circle'), c2 = document.createElementNS(NS, 'circle');
+    [c1, c2].forEach((c) => { c.setAttribute('cx', '52'); c.setAttribute('cy', '52'); c.setAttribute('r', '44'); c.setAttribute('fill', 'none'); c.setAttribute('stroke-width', '9'); });
+    c1.setAttribute('class', 'ld-track'); c2.setAttribute('class', 'ld-arc'); c2.setAttribute('stroke-linecap', 'round');
+    c2.setAttribute('stroke-dasharray', '276.5'); c2.setAttribute('stroke-dashoffset', '276.5');
+    svg.appendChild(c1); svg.appendChild(c2);
+    const pct = el('div', { class: 'ld-pct', text: '0%' }), t1 = el('div', { class: 'ld-t1' }), t2 = el('div', { class: 'ld-t2' });
+    const box = el('div', { class: 'ld-box', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }, [el('div', { class: 'ld-ring' }, [svg, pct]), t1, t2]);
+    const ov = el('div', { class: 'ld-ov', hidden: true }, [box]);
+    document.body.appendChild(ov);
+    LD.el = { ov: ov, box: box, arc: c2, pct: pct, t1: t1, t2: t2 };
+    return LD.el;
+  }
+  function loadPaint(p, job) {
+    const E = loadEl();
+    E.arc.style.strokeDashoffset = String(276.5 * (1 - p / 100));
+    E.pct.textContent = Math.round(p) + '%';
+    E.box.setAttribute('aria-valuenow', String(Math.round(p)));
+    const title = LOAD_TITLE[job.action] || (/save|Save|create|update|cancel|del|Del|approve|reject|upload|reply|qty|add/.test(job.action) ? '儲存中' : '讀取中');
+    E.t1.textContent = title; E.box.setAttribute('aria-label', title);
+    const steps = LOAD_STEPS[job.action] || (title === '儲存中' || /^(送出|更新|儲存|上傳)/.test(title) ? [[0, '處理中…'], [70, '快好了']] : [[0, '連線中…'], [20, '讀取資料'], [80, '整理畫面']]);
+    let sub = steps[0][1]; steps.forEach((x) => { if (p >= x[0]) sub = x[1]; });
+    E.t2.textContent = p >= 100 ? '完成' : sub;
+  }
+  function loadLoop() {
+    if (!LD.jobs.length) return;
+    const job = LD.jobs[LD.jobs.length - 1];
+    const tau = LOAD_TAU[job.action] || 1500;
+    const p = Math.max(job.p || 0, 92 * (1 - Math.exp(-(Date.now() - job.t0) / tau)));
+    job.p = p; loadPaint(p, job);
+  }
+  function loadStart(action) {
+    const job = { action: action, t0: Date.now(), p: 0 };
+    LD.jobs.push(job);
+    clearTimeout(LD.hideT);
+    if (!LD.timer && (!LD.el || LD.el.ov.hidden)) {
+      LD.timer = setTimeout(() => {
+        LD.timer = 0;
+        if (!LD.jobs.length) return;
+        const E = loadEl(); E.ov.hidden = false; E.ov.classList.remove('out');
+        loadLoop(); clearInterval(LD.tick); LD.tick = setInterval(loadLoop, 100);
+      }, 300);
+    }
+    return job;
+  }
+  function loadEnd(job, ok) {
+    const last = LD.jobs[LD.jobs.length - 1] === job;
+    LD.jobs = LD.jobs.filter((j) => j !== job);
+    if (LD.jobs.length) return;
+    clearTimeout(LD.timer); LD.timer = 0; clearInterval(LD.tick); LD.tick = 0;
+    if (!LD.el || LD.el.ov.hidden) return;
+    if (ok && last) loadPaint(100, job);
+    LD.hideT = setTimeout(() => { LD.el.ov.classList.add('out'); LD.hideT = setTimeout(() => { LD.el.ov.hidden = true; LD.el.ov.classList.remove('out'); }, 300); }, ok ? 350 : 0);
+  }
+
+  /** 背景已經在讀（例如打字搜尋時先讀了），之後使用者真的在等它：補顯示進度條 */
+  function follow(pr, action, silent) {
+    if (silent || !pr) return pr;
+    const j = loadStart(action);
+    pr.then(() => loadEnd(j, true), () => loadEnd(j, false));
+    return pr;
+  }
+
+  async function api(action, data, opts) {
     if (!token || tokenExp(token) < Date.now() + 30000) { logout('登入已過期，請重新登入'); throw new Error('expired'); }
+    const job = (opts && opts.silent) || LOAD_SILENT.test(action) ? null : loadStart(action);
+    let ok = false;
+    try {
+      const r = await apiCall(action, data);
+      ok = true;
+      return r;
+    } finally { if (job) loadEnd(job, ok); }
+  }
+  async function apiCall(action, data) {
     const res = await fetch(CFG.API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -297,7 +389,7 @@
     let fresh;
     try {
       const t0 = performance.now();
-      fresh = await api('bootstrap');
+      fresh = await api('bootstrap', null, { silent: !!snap });   // 已經先顯示上次的首頁：背景更新就不擋畫面
       if (fresh && fresh.timing) fresh.roundTrip = Math.round(performance.now() - t0);
     } catch (e) {
       if (e.message === 'join') return;   // 還沒加入：已經顯示加入申請畫面
@@ -523,25 +615,27 @@
   // 價格表：只放記憶體，不寫進瀏覽器儲存
   // 停產完整清單：第一次搜尋或打開完整清單才載入（首頁只帶最近的，登入比較快）
   let EOL = null, eolLoading = null;
-  function loadEol() {
+  function loadEol(silent) {
     if (EOL) return Promise.resolve(EOL);
-    if (!eolLoading) eolLoading = api('eol.list').then((d) => { EOL = d; return d; }).finally(() => { eolLoading = null; });
+    if (eolLoading) return follow(eolLoading, 'eol.list', silent);
+    eolLoading = api('eol.list', null, { silent: !!silent }).then((d) => { EOL = d; return d; }).finally(() => { eolLoading = null; });
     return eolLoading;
   }
   const eolSub = (x) => [x.brand, x.line, x.date ? x.date + ' 停產' : (x.lastOrder ? '最後訂貨 ' + x.lastOrder : x.status)].filter(Boolean).join(' · ');
 
   let P = null, priceLoading = null;
-  function loadPrices() {
+  function loadPrices(silent) {
     if (P) return Promise.resolve(P);
-    if (!priceLoading) priceLoading = api('price.list').then((d) => { P = d; P.loadedAt = Date.now(); return d; }).finally(() => { priceLoading = null; });
+    if (priceLoading) return follow(priceLoading, 'price.list', silent);
+    priceLoading = api('price.list', null, { silent: !!silent }).then((d) => { P = d; P.loadedAt = Date.now(); return d; }).finally(() => { priceLoading = null; });
     return priceLoading;
   }
 
   let stockLoading = null;
-  function ensureStock() {
+  function ensureStock(silent) {
     if (!D.stock || !D.stock.lazy) return Promise.resolve();
     if (!stockLoading) {
-      stockLoading = api('stock.get').then((st) => {
+      stockLoading = api('stock.get', null, { silent: !!silent }).then((st) => {
         D.stock = st || { error: '沒有庫存資料' };
         // 庫存查詢讀到的檔案比提醒條新：以實際讀到的為準，提醒條馬上收掉
         if (D.stkCheck && D.stock.stamp && D.stock.stamp >= D.stkCheck.expected) { D.stkCheck.stale = false; D.stkCheck.stamp = D.stock.stamp; stkAlert(); }
@@ -729,13 +823,13 @@
     if (!tokens.length || !D) { box.hidden = true; return; }
 
     // [欄位, 權重]：型號、文件名稱比品牌、分類重要
-    if (!EOL && (D.eolCount || 0) > 0) loadEol().then(() => { if ($('q').value.trim()) search($('q').value); }).catch(() => {});
+    if (!EOL && (D.eolCount || 0) > 0) loadEol(true).then(() => { if ($('q').value.trim()) search($('q').value); }).catch(() => {});
     const eol = rank(EOL ? EOL.rows : D.eol, tokens, (x) => [[x.model, 2], [x.replace, 2], [x.line, 1], [x.desc, 1], [x.brand, 1], [x.note, 1]]);
     const docs = rank(D.docs, tokens, (d) => [[d.name, 2], [d.kw, 2], [d.brand, 1], [d.cat, 1]]);
     const tools = rank(D.tools, tokens, (t) => [[t.name, 2], [t.desc, 1]]);
-    if (D.stock && D.stock.lazy) ensureStock();
+    if (D.stock && D.stock.lazy) ensureStock(true);
     const hasPrice = D.sections.some((s) => s.id === 'prices');
-    if (hasPrice && !P) loadPrices().then(() => { if ($('q').value.trim()) search($('q').value); }).catch(() => {});
+    if (hasPrice && !P) loadPrices(true).then(() => { if ($('q').value.trim()) search($('q').value); }).catch(() => {});
     const prices = P ? rank(P.items, tokens, (it) => [[it.model, 2], [it.name, 1]], 6) : [];
     const stock = D.stock && D.stock.rows ? rank(D.stock.rows, tokens, (r) => [[r.spec, 2], [r.code, 2], [r.name, 1]]) : [];
 
