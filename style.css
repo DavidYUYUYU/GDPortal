@@ -488,3 +488,11 @@ table.oitems tr.diff td{color:#92400E;font-weight:600}
 @media (max-width:560px){.bsel{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 
 .whgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px 12px;margin:8px 0}
+.slcfg{display:grid;gap:8px;margin-top:10px;padding:12px;border:1px solid var(--line,#e5e7eb);border-radius:10px;background:var(--card,#fff)}
+.slcfg label{display:grid;gap:4px}
+.slcfg input{padding:8px;border:1px solid var(--line,#d1d5db);border-radius:8px;font:inherit}
+.slcfg-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn-sm{padding:4px 10px;font-size:13px;min-height:30px}
+.itbl{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+.itbl th,.itbl td{padding:6px 8px;border-bottom:1px solid var(--line,#e5e7eb);text-align:left;vertical-align:middle}
+.itbl th{font-weight:600;color:var(--muted,#6b7280);font-size:13px}

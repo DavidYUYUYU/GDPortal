@@ -54,6 +54,7 @@
       stat(cnt['正常'], '正常'), stat(cnt['今年無銷售'], '今年無銷售')
     ]));
     body.appendChild(whPanel());
+    body.appendChild(rulePanel());
     if (R.notFound) body.appendChild(el('p', { class: 'muted small', text: '有 ' + R.notFound + ' 個今年有賣的型號在庫存表找不到（庫存當 0 計算），可能是寫法不同。' }));
 
     const FILTERS = ['需要注意', '低於水位', '接近水位', '正常', '今年無銷售', '全部'];
@@ -119,8 +120,66 @@
       el('div', { class: 'bar', role: 'img', 'aria-label': '庫存 ' + r.stock + '，水位 ' + r.safety },
         [el('span', { class: 'bar-in ' + (ST[r.status] || ''), style: 'width:' + pct + '%' })]),
       el('div', { class: 'small', text: '庫存 ' + r.stock + '／水位 ' + r.safety + (r.gap ? '｜缺 ' + r.gap : '') + '｜可撐 ' + (r.cover === null ? '—' : r.cover + ' 個月') }),
-      el('div', { class: 'muted small', text: '今年 ' + r.yq + ' 台（去年 ' + r.last + '）｜月均 ' + r.avg + '｜交期 ' + r.lead + ' 個月' + (r.found ? '' : '｜庫存表找不到') })
+      el('div', { class: 'muted small', text: '今年 ' + r.yq + ' 台（去年 ' + r.last + '）｜月均 ' + r.avg + '｜交期 ' + r.lead + ' 個月' + (r.leadFrom ? '（' + r.leadFrom + '）' : '（預設）') + (r.found ? '' : '｜庫存表找不到') }),
+      R.canCfg ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-ghost btn-sm', text: '⚙ 設定交期／水位', onclick: (e) => cfgForm(e.target.closest('.lrow'), r) })]) : null
     ]);
+  }
+
+  /** 卡片下方展開的設定表單：只改這個型號，或改成「系列*」套用整個系列 */
+  function cfgForm(card, r) {
+    const el = X().el;
+    const old = card.querySelector('.slcfg'); if (old) { old.remove(); return; }
+    const rule = (R.rules || []).find((x) => x.name === (r.leadFrom || r.model)) || (R.rules || []).find((x) => x.name === r.model) || {};
+    const name = el('input', { type: 'text', value: rule.name || r.model, maxlength: '60', 'aria-label': '套用到' });
+    const lead = el('input', { type: 'number', min: '0', max: '24', step: '0.5', value: rule.lead === null || rule.lead === undefined ? '' : rule.lead, placeholder: '預設 ' + R.defMonths, 'aria-label': '交期月數' });
+    const man = el('input', { type: 'number', min: '0', step: '1', value: rule.manual === null || rule.manual === undefined ? '' : rule.manual, placeholder: '自動算', 'aria-label': '手動安全水位' });
+    const note = el('input', { type: 'text', value: rule.note || '', maxlength: '80', placeholder: '例如：原廠缺貨、年底檔期', 'aria-label': '備註' });
+    const sync = () => { const series = /\*$/.test(name.value.trim()); man.disabled = series; if (series) man.value = ''; };
+    name.addEventListener('input', sync); sync();
+    const save = async (del) => {
+      try {
+        await X().api('stock.cfgSave', { name: name.value, lead: lead.value, manual: man.value, note: note.value, del: !!del });
+        X().toast(del ? '已清除，重新計算中…' : '已儲存，重新計算中…'); open(box);
+      } catch (e) { X().toast(e.message); }
+    };
+    const f = el('div', { class: 'slcfg' }, [
+      el('label', { class: 'small' }, ['套用到（結尾加 * ＝整個系列，例如 SE215*）', name]),
+      el('div', { class: 'chips' }, [
+        el('button', { class: 'chip', text: '只改 ' + r.model, onclick: () => { name.value = r.model; sync(); } }),
+        r.leadFrom && r.leadFrom !== r.model ? el('button', { class: 'chip', text: '改整個 ' + r.leadFrom, onclick: () => { name.value = r.leadFrom; sync(); } }) : null
+      ]),
+      el('div', { class: 'slcfg-2' }, [
+        el('label', { class: 'small' }, ['交期（月）', lead]),
+        el('label', { class: 'small' }, ['手動安全水位（填了就不套公式）', man])
+      ]),
+      el('label', { class: 'small' }, ['備註', note]),
+      el('div', { class: 'admin-act' }, [
+        el('button', { class: 'btn btn-primary btn-sm', text: '儲存', onclick: () => save(false) }),
+        rule.name ? el('button', { class: 'btn btn-ghost btn-sm', text: '清除這條設定', onclick: () => save(true) }) : null,
+        el('button', { class: 'btn btn-ghost btn-sm', text: '取消', onclick: () => f.remove() })
+      ])
+    ]);
+    card.appendChild(f);
+    lead.focus();
+  }
+
+  /** 全部手動設定一覽 */
+  function rulePanel() {
+    const el = X().el, L = R.rules || [];
+    const d = el('details', { class: 'help' }, [el('summary', { text: '手動設定的型號（' + L.length + '）｜沒設的用預設交期 ' + R.defMonths + ' 個月' })]);
+    if (!L.length) { d.appendChild(el('p', { class: 'muted small', text: '還沒有。在下面任一型號按「⚙ 設定交期／水位」就能設定。' })); return d; }
+    d.appendChild(el('table', { class: 'itbl' }, [
+      el('thead', {}, [el('tr', {}, ['型號／系列', '交期', '手動水位', '備註', ''].map((t) => el('th', { text: t })))]),
+      el('tbody', {}, L.map((x) => el('tr', {}, [
+        el('td', { text: x.name }), el('td', { text: x.lead === null ? '預設' : x.lead + ' 個月' }),
+        el('td', { text: x.manual === null ? '自動' : String(x.manual) }), el('td', { class: 'muted small', text: x.note || '' }),
+        el('td', {}, [R.canCfg ? el('button', { class: 'btn btn-ghost btn-sm', text: '刪除', onclick: async () => {
+          if (!confirm('刪除「' + x.name + '」的設定？')) return;
+          try { await X().api('stock.cfgSave', { name: x.name, del: true }); X().toast('已刪除，重新計算中…'); open(box); } catch (e) { X().toast(e.message); }
+        } }) : null])
+      ])))
+    ]));
+    return d;
   }
 
   function exportCsv() {
