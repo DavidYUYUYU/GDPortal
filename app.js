@@ -1,11 +1,11 @@
-/* GD 業務總入口 前端 v1.7.4
+/* GD 業務總入口 前端 v1.7.5
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.7.4';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.7.5';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -58,6 +58,7 @@
 
   function showLogin(msg) {
     $('app').hidden = true; $('drawer').hidden = true; $('login').hidden = false;
+    loadPublicSite();
     $('login-msg').textContent = msg || '';
     if (window.google && google.accounts) {
       google.accounts.id.renderButton($('gsi-btn'), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'zh-TW' });
@@ -193,7 +194,33 @@
     });
     document.title = name + ' ' + sub;
     const theme = applyTheme(s.theme);
-    try { localStorage.setItem('gd_site', JSON.stringify({ name: name, sub: sub, logo: logo, theme: theme })); } catch (e) { /* 存不了就算了 */ }
+    // 登入畫面：首頁資料不帶大圖（省流量），沒帶到就沿用上次的
+    let prev = {}; try { prev = JSON.parse(localStorage.getItem('gd_site') || '{}') || {}; } catch (e) { prev = {}; }
+    const has = (k) => Object.prototype.hasOwnProperty.call(s, k);
+    const limg = has('loginImg') ? (LOGIN_IMG_RE.test(s.loginImg || '') ? s.loginImg : '') : (LOGIN_IMG_RE.test(prev.loginImg || '') ? prev.loginImg : '');
+    const ltext = String((has('loginText') ? s.loginText : prev.loginText) || '').slice(0, 60);
+    const lbg = /^#[0-9a-fA-F]{6}$/.test((has('loginBg') ? s.loginBg : prev.loginBg) || '') ? (has('loginBg') ? s.loginBg : prev.loginBg) : '';
+    applyLogin(limg, ltext, lbg);
+    try { localStorage.setItem('gd_site', JSON.stringify({ name: name, sub: sub, logo: logo, theme: theme, loginImg: limg, loginText: ltext, loginBg: lbg })); } catch (e) { /* 存不了就算了 */ }
+  }
+  const LOGIN_IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/;
+  function applyLogin(img, text, bg) {
+    const h = $('login-hero');
+    if (h) { if (img) { h.src = img; h.hidden = false; } else { h.removeAttribute('src'); h.hidden = true; } }
+    const t = $('login-text'); if (t) t.textContent = text || '請用公司授權的 Google 帳號登入';
+    const L = $('login'); if (L) { if (bg) L.style.background = bg; else L.style.removeProperty('background'); }
+  }
+  /** 登入前先拿網站外觀（名稱、Logo、登入大圖），新裝置第一次打開也看得到 */
+  let pubLoaded = false;
+  async function loadPublicSite() {
+    if (pubLoaded || !CFG || !CFG.API_URL) return;
+    pubLoaded = true;
+    try {
+      const res = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'site.public' }), credentials: 'omit', referrerPolicy: 'no-referrer' });
+      const j = await res.json();
+      if (j && j.ok && j.data && !$('login').hidden) applySite(j.data);
+    } catch (e) { pubLoaded = false; /* 讀不到就用上次的或預設 */ }
   }
   function applyD(d, doRoute) {
     D = d;

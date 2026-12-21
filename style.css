@@ -533,3 +533,8 @@ table.oitems tr.diff td{color:#92400E;font-weight:600}
 .slcfg input{width:100%;min-width:0;box-sizing:border-box}
 .slcfg-2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 @media (max-width:640px){.slcfg-2{grid-template-columns:minmax(0,1fr)}}
+.login-hero{display:block;width:calc(100% + 64px);max-width:none;margin:-32px -32px 4px;height:auto;max-height:240px;object-fit:cover;border-radius:16px 16px 0 0}
+.login-card{overflow:hidden}
+.login-prev{border-radius:12px;padding:24px 12px;display:flex;justify-content:center;background:var(--bg)}
+.login-prev .login-card{max-width:320px;pointer-events:none}
+.login .logo-text,.login-prev .logo-text{display:flex!important}

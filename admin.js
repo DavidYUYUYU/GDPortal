@@ -210,6 +210,7 @@
       if (logo) mark.appendChild(el('img', { src: logo, alt: '' }));
       else mark.textContent = ((name.value || 'GD').match(/[A-Za-z0-9]+|[^\sA-Za-z0-9]/g) || ['GD'])[0].slice(0, 2).toUpperCase();
       pb.textContent = name.value || 'GD audio'; ps.textContent = sub.value;
+      try { lDraw(); } catch (e) { /* 登入畫面預覽還沒建好 */ }
     }
     name.addEventListener('input', draw); sub.addEventListener('input', draw);
     const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml', hidden: true, 'aria-label': '選擇 Logo 圖片' });
@@ -335,6 +336,52 @@
     } })]));
     body.appendChild(slDemo);
     slDraw();
+    // 登入畫面：大圖、歡迎文字、背景色（登入前就看得到，新裝置也一樣）
+    let loginImg = S.loginImg || '', loginBg = S.loginBg || '';
+    const ltext = el('input', { value: S.loginText || '', maxlength: '60', id: 'st-ltext', placeholder: '請用公司授權的 Google 帳號登入' });
+    const lHero = el('img', { class: 'login-hero', alt: '' });
+    const lMark = el('span', { class: 'logo-mark' }), lB = el('b'), lS = el('small'), lT = el('p', { class: 'muted' });
+    const lCard = el('div', { class: 'login-card' }, [lHero, el('span', { class: 'logo' }, [lMark, el('span', { class: 'logo-text' }, [lB, lS])]), lT,
+      el('span', { class: 'btn btn-outline', text: '使用 Google 帳戶登入' })]);
+    const lPrev = el('div', { class: 'login-prev' }, [lCard]);
+    const lBgPick = el('input', { type: 'color', value: loginBg || '#F4F5F7', 'aria-label': '自訂登入頁背景色' });
+    function lDraw() {
+      if (loginImg) { lHero.src = loginImg; lHero.hidden = false; } else { lHero.removeAttribute('src'); lHero.hidden = true; }
+      lMark.textContent = ''; lMark.classList.toggle('img', !!logo);
+      if (logo) lMark.appendChild(el('img', { src: logo, alt: '' }));
+      else lMark.textContent = ((name.value || 'GD').match(/[A-Za-z0-9]+|[^\sA-Za-z0-9]/g) || ['GD'])[0].slice(0, 2).toUpperCase();
+      lB.textContent = name.value || 'GD audio'; lS.textContent = sub.value;
+      lT.textContent = ltext.value.trim() || '請用公司授權的 Google 帳號登入';
+      if (loginBg) lPrev.style.background = loginBg; else lPrev.style.removeProperty('background');
+    }
+    ltext.addEventListener('input', lDraw); name.addEventListener('input', lDraw); sub.addEventListener('input', lDraw);
+    lBgPick.addEventListener('input', () => { loginBg = lBgPick.value.toUpperCase(); lDraw(); });
+    const lFile = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, 'aria-label': '選擇登入大圖' });
+    lFile.addEventListener('change', async () => {
+      const f = lFile.files[0]; lFile.value = '';
+      if (!f) return;
+      if (f.size > 15 * 1024 * 1024) { X().toast('圖片超過 15MB，請換小一點的'); return; }
+      try { loginImg = await shrinkHero(f); lDraw(); X().toast('已換上預覽，按「儲存」才會生效'); }
+      catch (e) { X().toast('讀不了這張圖：' + e.message); }
+    });
+    const LBGS = [['', '跟頁面一樣'], ['#E6F1FB', '淡藍'], ['#FAEEDA', '淡黃'], ['#14181F', '深黑']];
+    const lBgSeg = el('div', { class: 'presets' });
+    function lBgDraw() {
+      lBgSeg.textContent = '';
+      LBGS.forEach((o) => lBgSeg.appendChild(el('button', { type: 'button', class: loginBg === o[0] ? 'on' : '', 'aria-pressed': String(loginBg === o[0]), text: o[1],
+        onclick: () => { loginBg = o[0]; if (o[0]) lBgPick.value = o[0]; lBgDraw(); lDraw(); } })));
+    }
+    lBgPick.addEventListener('input', lBgDraw);
+    body.appendChild(el('div', { class: 'label', text: '登入畫面' }));
+    body.appendChild(el('p', { class: 'muted small', text: '還沒登入的人看到的畫面。登入前就讀得到，新手機、同事第一次打開也一樣；只會給名稱、Logo、這張圖和文字，不會露出任何資料。圖片會自動縮到寬 720 以內並壓縮，建議用橫的照片。' }));
+    body.appendChild(el('div', { class: 'admin-act' }, [
+      el('button', { class: 'btn btn-outline', text: '上傳登入大圖', onclick: () => lFile.click() }),
+      el('button', { class: 'btn btn-ghost', text: '不要大圖', onclick: () => { loginImg = ''; lDraw(); } }), lFile
+    ]));
+    body.appendChild(field('歡迎文字', ltext, '登入按鈕上面那行字，空白就用「請用公司授權的 Google 帳號登入」'));
+    body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: '背景色' }), lBgSeg, lBgPick]));
+    body.appendChild(lPrev);
+    lBgDraw(); lDraw();
     body.appendChild(field('網站名稱', name, '左上角粗體那行，例如 GD audio'));
     body.appendChild(field('副標', sub, '名稱下面那行小字，例如 業務總入口'));
     const save = el('button', { class: 'btn btn-primary big', text: '儲存' });
@@ -342,7 +389,7 @@
       save.disabled = true;
       try {
         const t = {}; Object.keys(theme).forEach((k) => { if (theme[k] && theme[k] !== DEF[k]) t[k] = theme[k]; });
-        const r = await X().api('admin.siteSave', { name: name.value.trim(), sub: sub.value.trim(), logo: logo, theme: t, card: card });
+        const r = await X().api('admin.siteSave', { name: name.value.trim(), sub: sub.value.trim(), logo: logo, theme: t, card: card, loginImg: loginImg, loginText: ltext.value.trim(), loginBg: loginBg });
         const st = X().site(); if (st) st.card = r.card;
         S = r;
         X().applySite(r); X().toast('已儲存，其他人重新整理後就會看到');
@@ -351,6 +398,32 @@
     });
     body.appendChild(save);
     draw();
+  }
+
+  /** 登入大圖：寬最多 720、高最多 360，壓到 46KB 以內（試算表一格放得下） */
+  function shrinkHero(f) {
+    return new Promise((ok, bad) => {
+      const img = new Image(), rd = new FileReader();
+      img.onload = () => {
+        const W = img.naturalWidth || 720, H = img.naturalHeight || 360;
+        let k = Math.min(1, 720 / W, 360 / H);
+        for (let t = 0; t < 6; t++) {
+          const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
+          const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+          for (const q of [0.8, 0.7, 0.6, 0.5]) {
+            let out = c.toDataURL('image/webp', q);
+            if (!/^data:image\/webp/.test(out)) out = c.toDataURL('image/jpeg', q);
+            if (out.length <= 46000) { ok(out); return; }
+          }
+          k *= 0.8;   // 還是太大就再縮小一點
+        }
+        bad(new Error('壓縮後還是太大，請換一張比較簡單的圖'));
+      };
+      img.onerror = () => bad(new Error('不是可以開的圖片'));
+      rd.onload = () => { img.src = rd.result; };
+      rd.onerror = () => bad(new Error('讀檔失敗'));
+      rd.readAsDataURL(f);
+    });
   }
 
   /** 圖片縮成 128×128（等比例置中，透明背景），先試 PNG，太大改 WebP */

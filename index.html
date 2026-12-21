@@ -7,26 +7,27 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>GD audio 業務總入口</title>
-<link rel="stylesheet" href="style.css?v=1.7.4">
-<script src="config.js?v=1.7.4"></script>
+<link rel="stylesheet" href="style.css?v=1.7.5">
+<script src="config.js?v=1.7.5"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=1.7.4" defer></script>
-<script src="samples.js?v=1.7.4" defer></script>
-<script src="orders.js?v=1.7.4" defer></script>
-<script src="prices.js?v=1.7.4" defer></script>
-<script src="salesfile.js?v=1.7.4" defer></script>
-<script src="stocklevel.js?v=1.7.4" defer></script>
-<script src="repair.js?v=1.7.4" defer></script>
-<script src="admin.js?v=1.7.4" defer></script>
-<script src="worklog.js?v=1.7.4" defer></script>
-<script src="receivables.js?v=1.7.4" defer></script>
+<script src="app.js?v=1.7.5" defer></script>
+<script src="samples.js?v=1.7.5" defer></script>
+<script src="orders.js?v=1.7.5" defer></script>
+<script src="prices.js?v=1.7.5" defer></script>
+<script src="salesfile.js?v=1.7.5" defer></script>
+<script src="stocklevel.js?v=1.7.5" defer></script>
+<script src="repair.js?v=1.7.5" defer></script>
+<script src="admin.js?v=1.7.5" defer></script>
+<script src="worklog.js?v=1.7.5" defer></script>
+<script src="receivables.js?v=1.7.5" defer></script>
 </head>
 <body>
 
 <div id="login" class="login" hidden>
   <div class="login-card">
+    <img id="login-hero" class="login-hero" alt="" hidden>
     <div class="logo"><span class="logo-mark">GD</span><span class="logo-text"><b>GD audio</b><small>業務總入口</small></span></div>
-    <p class="muted">請用公司授權的 Google 帳號登入</p>
+    <p class="muted" id="login-text">請用公司授權的 Google 帳號登入</p>
     <div id="gsi-btn"></div>
     <p id="login-msg" class="login-msg" role="alert"></p>
   </div>
