@@ -10,7 +10,7 @@
 
   const STEP = ['已登記', '已通知訂貨 PM', '已下訂', '已到貨'];
   /** 訂貨卡片樣式（網站外觀設定）＋品牌 Logo */
-  const cardStyle = () => Object.assign({ head: '#E6F1FB', brand: 'logo', items: 'table', blogo: 44, bpos: 'left', bw: 240, bh: 130, pmside: 'same', hlogo: 24, bt: { Shure: { on: true, dark: '#000000', accent: '#B2FF33', gray: '#F2F2F2', square: true } } }, (X().site() || {}).card || {});
+  const cardStyle = () => Object.assign({ head: '#E6F1FB', brand: 'logo', items: 'table', blogo: 44, bpos: 'left', bw: 240, bh: 130, pmside: 'same', hlogo: 24, bt: { Shure: { on: true, dark: '#000000', accent: '#B2FF33', gray: '#F2F2F2', square: true }, ifi: { on: true, dark: '#0F3D4C', nav: '#2F6F83', accent: '#C27A4A', gray: '#EEF1F3', square: false } } }, (X().site() || {}).card || {});
   /** 這個品牌有沒有開「品牌風格」 */
   const btOf = (b) => { const t = (cardStyle().bt || {})[b]; return t && t.on ? t : null; };
   function brandMark(b, big) {

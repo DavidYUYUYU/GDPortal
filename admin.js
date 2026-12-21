@@ -308,7 +308,8 @@
 
     // 品牌風格：某個品牌的訂貨畫面用自己的顏色（例如 Shure：黑＋螢光綠、直角），一眼就知道在訂哪個牌子
     const BT_DEF = { on: false, dark: '#000000', accent: '#B2FF33', gray: '#F2F2F2', square: true };
-    const SHURE_DEF = { on: true, dark: '#000000', accent: '#B2FF33', gray: '#F2F2F2', square: true };
+    const SHURE_DEF = { on: true, dark: '#000000', nav: '#000000', accent: '#B2FF33', gray: '#F2F2F2', square: true };
+    const IFI_DEF = { on: true, dark: '#0F3D4C', nav: '#2F6F83', accent: '#C27A4A', gray: '#EEF1F3', square: false };
     card.bt = Object.assign({}, card.bt || {});
     const btBrands = ((A && A.orderBrands) || []).map((x) => x.brand).filter(Boolean);
     Object.keys(card.bt).forEach((b) => { if (btBrands.indexOf(b) < 0) btBrands.push(b); });
@@ -332,7 +333,8 @@
     function btDraw() {
       btBox.textContent = '';
       btBrands.forEach((b) => {
-        const t = Object.assign({}, b === 'Shure' && !card.bt[b] ? SHURE_DEF : BT_DEF, card.bt[b] || {});
+        const t = Object.assign({}, !card.bt[b] ? (b === 'Shure' ? SHURE_DEF : /^ifi$/i.test(b) ? IFI_DEF : BT_DEF) : BT_DEF, card.bt[b] || {});
+        if (!t.nav) t.nav = t.dark;
         card.bt[b] = t;
         const on = el('input', { type: 'checkbox', 'aria-label': b + ' 用品牌風格' }); on.checked = !!t.on;
         const demo = t.on ? btDemo(b, t) : null;
@@ -344,9 +346,10 @@
         on.addEventListener('change', () => { t.on = on.checked; btDraw(); });
         const wrap = el('div', { class: 'bt-row' }, [
           el('label', { class: 'ck' }, [on, el('b', { text: b }), el('span', { class: 'muted small', text: t.on ? '　用品牌風格' : '　維持原本樣子' })]),
-          t.on ? el('div', { class: 'theme-grid' }, [pick('dark', '主色（標題列、類別列）'), pick('accent', '重點色（選中、狀態、送出）'), pick('gray', '型號區底色')]) : null,
+          t.on ? el('div', { class: 'theme-grid' }, [pick('dark', '主色（標題列、送出列）'), pick('nav', '類別列底色'), pick('accent', '重點色（選中、狀態、送出）'), pick('gray', '型號區底色')]) : null,
           t.on ? el('div', { class: 'admin-act' }, [el('label', { class: 'ck' }, [sq, '直角（不要圓角）']),
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: '套用 Shure 風格（黑＋螢光綠）', onclick: () => { Object.assign(t, SHURE_DEF); btDraw(); } })]) : null,
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: '套用 Shure 風格（黑＋螢光綠）', onclick: () => { Object.assign(t, SHURE_DEF); btDraw(); } }),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: '套用 ifi 風格（石油藍＋銅色）', onclick: () => { Object.assign(t, IFI_DEF); btDraw(); } })]) : null,
           demo
         ]);
         btBox.appendChild(wrap);
