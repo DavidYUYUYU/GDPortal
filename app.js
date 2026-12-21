@@ -1,11 +1,10 @@
-/* GD 業務總入口 前端 v1.7.1
+/* GD 業務總入口 前端 v1.2.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.7.1';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -65,41 +64,6 @@
     }
   }
 
-  /* ---------- 還沒加入的帳號：送加入申請、看審核狀態 ---------- */
-  function showJoin(j, err) {
-    $('app').hidden = true; $('drawer').hidden = true; $('login').hidden = false;
-    $('login-msg').textContent = '';
-    let box = $('join-box');
-    if (!box) { box = el('div', { id: 'join-box', class: 'join-box' }); $('login-msg').after(box); }
-    box.textContent = '';
-    $('gsi-btn').hidden = true;
-    const other = el('button', { class: 'btn btn-ghost', text: '換一個 Google 帳號登入', onclick: () => { box.textContent = ''; $('gsi-btn').hidden = false; logout(''); } });
-    if (j.status === 'pending') {
-      box.appendChild(el('p', { class: 'ok-msg', text: '已送出加入申請（' + j.at + '）' }));
-      box.appendChild(el('p', { class: 'muted small', text: j.email + ' 正在等管理員審核。核准後會寄 Email 通知你，到時回到這頁按「重新檢查」就能使用。' }));
-      box.appendChild(el('div', { class: 'join-act' }, [el('button', { class: 'btn btn-primary', text: '重新檢查', onclick: () => { box.textContent = ''; $('gsi-btn').hidden = false; load(); } }), other]));
-      return;
-    }
-    box.appendChild(el('p', { text: j.email + ' 還沒加入總入口。' }));
-    if (j.status === 'rejected') box.appendChild(el('p', { class: 'warn small', text: '上次的申請沒有通過' + (j.reason ? '：' + j.reason : '') + '。需要的話可以再送一次。' }));
-    box.appendChild(el('p', { class: 'muted small', text: '填好下面資料送出申請，管理員核准後就能使用。' }));
-    const name = el('input', { id: 'jn-name', maxlength: '40', autocomplete: 'name', placeholder: '例如 王小明' });
-    name.value = j.name || '';
-    const note = el('input', { id: 'jn-note', maxlength: '200', placeholder: '例如 業務部，負責北區經銷' });
-    const send = el('button', { class: 'btn btn-primary big', text: '送出加入申請' });
-    send.addEventListener('click', async () => {
-      if (!name.value.trim()) { toast('請填姓名'); name.focus(); return; }
-      send.disabled = true;
-      try { const r = await api('join.request', { name: name.value.trim(), note: note.value.trim() }); showJoin(r); }
-      catch (e) { if (e.message !== 'join') toast(e.message); send.disabled = false; }
-    });
-    box.appendChild(el('div', { class: 'field' }, [el('label', { for: 'jn-name', text: '姓名 *' }), name]));
-    box.appendChild(el('div', { class: 'field' }, [el('label', { for: 'jn-note', text: '部門／職稱／誰請你申請的' }), note]));
-    box.appendChild(send);
-    box.appendChild(other);
-    if (err && !/還沒加入/.test(err)) box.appendChild(el('p', { class: 'warn small', role: 'alert', text: err }));
-  }
-
   function onCredential(resp) {
     token = resp.credential;
     sessionStorage.setItem(TOK_KEY, token);
@@ -115,7 +79,6 @@
   }
 
   function logout(msg) {
-    const jb = $('join-box'); if (jb) jb.textContent = ''; $('gsi-btn').hidden = false;
     token = null; D = null; stockLoading = null; P = null;
     sessionStorage.removeItem(TOK_KEY);
     try { localStorage.removeItem(SNAP_KEY); } catch (e) {}
@@ -137,7 +100,6 @@
     });
     const json = await res.json();
     if (!json.ok) {
-      if (json.join) { showJoin(json.join, json.error); throw new Error('join'); }
       if (json.relogin) logout('這個帳號沒有使用權限，或登入已過期');
       throw new Error(json.error || '錯誤');
     }
@@ -163,41 +125,8 @@
       return x.d;
     } catch (e) { return null; }
   }
-  /** 左上角名稱、副標、Logo（管理者在「帳號與權限 → 網站外觀」改）。登入前用上次存的，登入後用最新的。 */
-  const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
-  /** 整個網頁的配色：沒設定的顏色用 style.css 的預設 */
-  const THEME_VARS = { primary: '--primary', onPrimary: '--on-primary', ink: '--ink', muted: '--muted', bg: '--bg', card: '--card', link: '--blue', line: '--line' };
-  function applyTheme(t) {
-    const ok = {};
-    Object.keys(THEME_VARS).forEach((k) => {
-      const v = t && /^#[0-9a-fA-F]{6}$/.test(t[k] || '') ? t[k] : '';
-      if (v) { document.documentElement.style.setProperty(THEME_VARS[k], v); ok[k] = v; }
-      else document.documentElement.style.removeProperty(THEME_VARS[k]);
-    });
-    return ok;
-  }
-  function applySite(s) {
-    s = s || {};
-    const name = String(s.name || 'GD audio').slice(0, 30), sub = String(s.sub || '業務總入口').slice(0, 40);
-    const logo = LOGO_RE.test(s.logo || '') ? s.logo : '';
-    document.querySelectorAll('.logo').forEach((l) => {
-      const mark = l.querySelector('.logo-mark'), b = l.querySelector('.logo-text b'), sm = l.querySelector('.logo-text small');
-      if (mark) {
-        mark.textContent = '';
-        mark.classList.toggle('img', !!logo);
-        if (logo) mark.appendChild(el('img', { src: logo, alt: '' }));
-        else mark.textContent = (name.match(/[A-Za-z0-9]+|[^\sA-Za-z0-9]/g) || ['GD'])[0].slice(0, 2).toUpperCase();
-      }
-      if (b) b.textContent = name;
-      if (sm) sm.textContent = sub;
-    });
-    document.title = name + ' ' + sub;
-    const theme = applyTheme(s.theme);
-    try { localStorage.setItem('gd_site', JSON.stringify({ name: name, sub: sub, logo: logo, theme: theme })); } catch (e) { /* 存不了就算了 */ }
-  }
   function applyD(d, doRoute) {
     D = d;
-    if (D.site) applySite(D.site);
     if (D.prefs) prefs = Object.assign(prefs, D.prefs);
     if (prefs.openMode === 'expand') prefs.collapsed = {};
     if (prefs.openMode === 'collapse') { prefs.collapsed = {}; D.sections.forEach((s) => { prefs.collapsed[s.id] = true; }); }
@@ -211,16 +140,7 @@
 
   // 庫存表日期跟今天對不上：首頁頂端跳紅色提醒
   function stkStale() { return !!(D && D.stkCheck && D.stkCheck.stale); }
-  // 有加入申請待審核：首頁頂端提醒（只給管理者和指定審核人）
-  function joinAlert() {
-    let b = $('join-alert');
-    if (!b) { b = el('a', { id: 'join-alert', class: 'alert-bar info', href: '#admin/join' }); $('stk-alert').after(b); }
-    const n = D && D.me && D.me.canApprove ? D.joinPending || 0 : 0;
-    b.hidden = !n;
-    b.textContent = n ? '👤 有 ' + n + ' 個加入申請等你審核　→ 前往審核' : '';
-  }
   function stkAlert() {
-    joinAlert();
     const b = $('stk-alert');
     if (!stkStale()) { b.hidden = true; return; }
     const c = D.stkCheck;
@@ -249,7 +169,6 @@
       fresh = await api('bootstrap');
       if (fresh && fresh.timing) fresh.roundTrip = Math.round(performance.now() - t0);
     } catch (e) {
-      if (e.message === 'join') return;   // 還沒加入：已經顯示加入申請畫面
       if (!snap) $('sections').textContent = '';
       if ($('login').hidden && !snap) showLogin(e.message === 'expired' ? '' : '無法載入：' + e.message);
       else if (snap) toast('暫時連不上，顯示的是上次的資料');
@@ -284,11 +203,12 @@
     $('me-name').textContent = D.me.name;
     $('me-role').textContent = D.me.role;
     $('me-avatar').textContent = (D.me.name || '?').slice(0, 2).toUpperCase();
-    const bo = $('btn-order'); if (bo) bo.remove();   // 首頁不放新增訂貨按鈕（從訂貨區塊進去）
+    $('btn-order').hidden = !D.sections.some((s) => s.id === 'core');
+    $('btn-order').href = '#orders/new';
     const tk = D.timing ? Object.keys(D.timing) : [];
     // 伺服器的計時是累計的：最後一個數字＝伺服器總共花的時間；總等待＝從送出到收到（含網路和 Apps Script 啟動）
     const srv = tk.length ? D.timing[tk[tk.length - 1]] : 0;
-    $('ver').textContent = D.version ? '版本 後端 ' + D.version + '／前端 ' + FRONT_VER + (FRONT_VER !== D.version ? '（不一致：網頁還沒更新，請重新整理）' : '') + (D.roundTrip ? '｜總等待 ' + (D.roundTrip / 1000).toFixed(1) + ' 秒（讀資料 ' + (srv / 1000).toFixed(1) + ' 秒、網路與 Apps Script ' + (Math.max(0, D.roundTrip - srv) / 1000).toFixed(1) + ' 秒）' : '') +
+    $('ver').textContent = D.version ? '版本 ' + D.version + (D.roundTrip ? '｜總等待 ' + (D.roundTrip / 1000).toFixed(1) + ' 秒（讀資料 ' + (srv / 1000).toFixed(1) + ' 秒、網路與 Apps Script ' + (Math.max(0, D.roundTrip - srv) / 1000).toFixed(1) + ' 秒）' : '') +
       (tk.length ? '｜明細（累計）' + tk.map((k) => k + ' ' + D.timing[k] + 'ms').join('、') : '') : '';
     $('foot').textContent = '隱藏的區塊可以在右上角「版面設定」打開';
   }
@@ -482,7 +402,7 @@
   let P = null, priceLoading = null;
   function loadPrices() {
     if (P) return Promise.resolve(P);
-    if (!priceLoading) priceLoading = api('price.list').then((d) => { P = d; P.loadedAt = Date.now(); return d; }).finally(() => { priceLoading = null; });
+    if (!priceLoading) priceLoading = api('price.list').then((d) => { P = d; return d; }).finally(() => { priceLoading = null; });
     return priceLoading;
   }
 
@@ -490,11 +410,7 @@
   function ensureStock() {
     if (!D.stock || !D.stock.lazy) return Promise.resolve();
     if (!stockLoading) {
-      stockLoading = api('stock.get').then((st) => {
-        D.stock = st || { error: '沒有庫存資料' };
-        // 庫存查詢讀到的檔案比提醒條新：以實際讀到的為準，提醒條馬上收掉
-        if (D.stkCheck && D.stock.stamp && D.stock.stamp >= D.stkCheck.expected) { D.stkCheck.stale = false; D.stkCheck.stamp = D.stock.stamp; stkAlert(); }
-      })
+      stockLoading = api('stock.get').then((st) => { D.stock = st || { error: '沒有庫存資料' }; })
         .catch((e) => { D.stock = { error: '庫存檔讀取失敗：' + e.message }; })
         .then(() => { renderSections(); const q = $('q').value; if (q.trim()) search(q); });
     }
@@ -812,7 +728,7 @@
   /* ---------- 事件 ---------- */
 
   function bind() {
-    $('btn-settings').addEventListener('click', () => { renderSettings(); $('btn-admin').hidden = !(D && (D.me.role === '管理者' || D.me.canApprove)); $('drawer').hidden = false; });
+    $('btn-settings').addEventListener('click', () => { renderSettings(); $('btn-admin').hidden = !(D && D.me.role === '管理者'); $('drawer').hidden = false; });
     $('btn-admin').addEventListener('click', () => { $('drawer').hidden = true; location.hash = '#admin'; });
     // 左上角 GD：回首頁、清掉搜尋、捲到最上面
     $('logo-home').addEventListener('click', (e) => {
@@ -890,15 +806,10 @@
 
   /* ---------- 分頁切換（#samples 開樣品借還；手機返回鍵也能回首頁） ---------- */
 
-  let lastHash = location.hash;
   function route() {
-    // 型號清單有沒存的修改：離開訂貨頁前先問，取消就回到原頁
-    if (window.GDOrders && window.GDOrders.dirty && window.GDOrders.dirty() && !/^#orders/.test(location.hash) &&
-        !window.confirm('清單有修改還沒儲存，確定要離開？（修改會不見）')) { history.replaceState(null, '', lastHash || '#orders/models'); return; }
-    lastHash = location.hash;
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
-    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && (D.me.role === '管理者' || D.me.canApprove) ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : '';
+    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && D.me.role === '管理者' ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : '';
     $('home').hidden = !!view;
     $('view-samples').hidden = view !== 'samples';
     $('view-orders').hidden = view !== 'orders';
@@ -954,8 +865,8 @@
   }
   window.addEventListener('beforeunload', (e) => { if (Object.keys(stores).some((k) => stores[k].dirty())) { Object.keys(stores).forEach((k) => stores[k].flush()); e.preventDefault(); e.returnValue = ''; } });
 
-  window.GDX = { applySite: applySite, applyTheme: applyTheme, site: () => (D && D.site) || {}, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
-    loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; }, isAdmin: () => !!(D && D.me.role === '管理者') };
+  window.GDX = { api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
+    loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; } };
 
-  document.addEventListener('DOMContentLoaded', () => { try { const s = JSON.parse(localStorage.getItem('gd_site') || 'null'); if (s) applySite(s); } catch (e) { /* 沒存過 */ } bind(); initGsi(); });
+  document.addEventListener('DOMContentLoaded', () => { bind(); initGsi(); });
 })();
