@@ -4,7 +4,8 @@
 (function () {
   'use strict';
   const X = () => window.GDX;
-  let box = null, R = null, filter = '需要注意', q = '';
+  let box = null, R = null, filter = '需要注意', q = '', sortBy = 'gap';
+  const openCfg = {};   // 哪些型號的設定區是打開的
   const ST = { 低於水位: 'bad', 接近水位: 'busy', 正常: 'ok', 今年無銷售: 'muted' };
 
   async function open(container) {
@@ -41,7 +42,8 @@
     const el = X().el;
     box.textContent = '';
     box.appendChild(header());
-    const body = el('div', { class: 'panel sv-body' });
+    const body = el('div', { class: 'panel sv-body sl-page' });
+    applyStyle(body, (X().site() || {}).card || {});
     box.appendChild(body);
     const cnt = {}; R.rows.forEach((r) => { cnt[r.status] = (cnt[r.status] || 0) + 1; });
 
@@ -62,7 +64,10 @@
       el('button', { class: 'chip' + (filter === f ? ' on' : ''), text: f, onclick: () => { filter = f; render(); } }))));
     const input = el('input', { type: 'search', class: 'sv-q', placeholder: '搜尋型號', value: q, maxlength: '60', 'aria-label': '搜尋型號', autocomplete: 'off', autocapitalize: 'off' });
     body.appendChild(input);
-    body.appendChild(el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline', text: '匯出待補貨清單（CSV）', onclick: exportCsv })]));
+    const SORTS = [['gap', '缺最多'], ['cover', '可撐最短'], ['yq', '今年賣最多'], ['model', '型號']];
+    const sortBox = el('div', { class: 'sl-sort', role: 'group', 'aria-label': '排序' }, [el('span', { class: 'small muted', text: '排序：' })].concat(SORTS.map((o) =>
+      el('button', { class: 'chip' + (sortBy === o[0] ? ' on' : ''), 'aria-pressed': String(sortBy === o[0]), text: o[1], onclick: () => { sortBy = o[0]; render(); } }))));
+    body.appendChild(el('div', { class: 'sl-tools' }, [sortBox, el('button', { class: 'btn btn-outline btn-sm', text: '匯出待補貨清單（CSV）', onclick: exportCsv })]));
     const list = el('div', { class: 'rows' });
     body.appendChild(list);
 
@@ -71,6 +76,7 @@
       let rows = R.rows.filter((r) => filter === '全部' ? true : filter === '需要注意' ? (r.status === '低於水位' || r.status === '接近水位') : r.status === filter);
       const toks = q.trim().toLowerCase().split(/\s+/).filter(Boolean).map(X().norm).filter(Boolean);
       if (toks.length) rows = X().rank(rows, toks, (r) => [[r.model, 2]], 300).map((h) => h.it);
+      else rows = rows.slice().sort(SORTER[sortBy]);
       if (!rows.length) { list.appendChild(el('p', { class: 'muted small', text: '沒有符合的型號' })); return; }
       rows.slice(0, 300).forEach((r) => list.appendChild(card(r)));
     }
@@ -106,6 +112,22 @@
     return d;
   }
 
+  const cv = (r) => (r.cover === null ? 1e9 : r.cover);
+  const SORTER = {
+    gap: (a, b) => b.gap - a.gap || cv(a) - cv(b),
+    cover: (a, b) => cv(a) - cv(b) || b.gap - a.gap,
+    yq: (a, b) => b.yq - a.yq,
+    model: (a, b) => a.model.localeCompare(b.model)
+  };
+
+  /** 「網站外觀」設定的庫存水位顏色 → CSS 變數（用 element.style，網頁安全設定不允許 style 屬性） */
+  function applyStyle(node, c) {
+    const V = { slHead: '--sl-head', slHeadInk: '--sl-head-ink', slNum: '--sl-num', slBad: '--sl-bad', slNear: '--sl-near', slOk: '--sl-ok', slCfgBg: '--sl-cfg-bg', slCfgInk: '--sl-cfg-ink', slName: '--sl-name' };
+    Object.keys(V).forEach((k) => { if (/^#[0-9a-fA-F]{6}$/.test(c[k] || '')) node.style.setProperty(V[k], c[k]); else node.style.removeProperty(V[k]); });
+    if (c.slNumSize) node.style.setProperty('--sl-num-size', c.slNumSize + 'px');
+    if (c.slNameSize) node.style.setProperty('--sl-name-size', c.slNameSize + 'px');
+  }
+
   function stat(n, label, cls) {
     const el = X().el;
     return el('div', { class: 'stat' + (cls && n ? ' ' + cls : '') }, [el('b', { text: String(n || 0) }), el('span', { class: 'muted small', text: label })]);
@@ -114,21 +136,43 @@
   function card(r) {
     const el = X().el;
     const pct = r.safety > 0 ? Math.min(100, Math.round(r.stock / r.safety * 100)) : 100;
-    return el('div', { class: 'lrow' + (r.status === '低於水位' ? ' late' : '') }, [
-      el('div', { class: 'lrow-top' }, [el('b', { text: r.model }), el('span', { class: 'stag ' + ST[r.status], text: r.status }),
-        r.manual ? el('span', { class: 'stag', text: '手動水位' }) : null]),
-      el('div', { class: 'bar', role: 'img', 'aria-label': '庫存 ' + r.stock + '，水位 ' + r.safety },
-        [el('span', { class: 'bar-in ' + (ST[r.status] || ''), style: 'width:' + pct + '%' })]),
-      el('div', { class: 'small', text: '庫存 ' + r.stock + '／水位 ' + r.safety + (r.gap ? '｜缺 ' + r.gap : '') + '｜可撐 ' + (r.cover === null ? '—' : r.cover + ' 個月') }),
-      el('div', { class: 'muted small', text: '今年 ' + r.yq + ' 台（去年 ' + r.last + '）｜月均 ' + r.avg + '｜交期 ' + r.lead + ' 個月' + (r.leadFrom ? '（' + r.leadFrom + '）' : '（預設）') + (r.found ? '' : '｜庫存表找不到') }),
-      R.canCfg ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-ghost btn-sm', text: '⚙ 設定交期／水位', onclick: (e) => cfgForm(e.target.closest('.lrow'), r) })]) : null
+    const lvl = r.status === '低於水位' ? 'bad' : r.status === '接近水位' ? 'near' : r.status === '正常' ? 'ok' : 'muted';
+    const bar = el('span', { class: 'sl-bar-in ' + lvl }); bar.style.width = pct + '%';
+    const cell = (label, val, unit, cls) => el('div', { class: 'sl-c' }, [
+      el('div', { class: 'sl-h', text: label }),
+      el('div', { class: 'sl-v' + (cls ? ' ' + cls : '') }, [String(val), unit ? el('small', { text: unit }) : null])
     ]);
+    const c = el('div', { class: 'sl-card ' + lvl }, [
+      el('div', { class: 'sl-top' }, [el('b', { class: 'sl-name', text: r.model }), el('span', { class: 'sl-tag ' + lvl, text: r.status }),
+        r.manual ? el('span', { class: 'sl-tag', text: '手動水位' }) : null]),
+      el('div', { class: 'sl-bar', role: 'img', 'aria-label': '庫存 ' + r.stock + '，水位 ' + r.safety }, [bar]),
+      el('div', { class: 'sl-grid' }, [
+        cell('庫存', r.stock, '', r.stock < r.safety ? 'bad' : ''),
+        cell('水位', r.safety, r.manual ? '手動' : ''),
+        cell('缺', r.gap || '—', '', r.gap ? 'bad' : ''),
+        cell('可撐', r.cover === null ? '—' : r.cover, r.cover === null ? '' : '個月', r.cover !== null && r.cover < r.lead ? 'bad' : ''),
+        cell('今年', r.yq, '台'),
+        cell('去年', r.last, '台'),
+        cell('月均', r.avg, '台'),
+        cell('交期', r.lead, '個月・' + (r.leadFrom || '預設'))
+      ]),
+      r.found ? null : el('p', { class: 'small warn sl-nf', text: '庫存表找不到這個型號，庫存當 0 計算' })
+    ]);
+    if (R.canCfg) {
+      const open = !!openCfg[r.model];
+      const band = el('div', { class: 'sl-cfg' + (open ? ' open' : '') });
+      const btn = el('button', { type: 'button', class: 'sl-cfg-btn', 'aria-expanded': String(open), text: open ? '▲ 收起設定' : '⚙ 設定交期／水位' });
+      btn.addEventListener('click', () => { openCfg[r.model] = !openCfg[r.model]; c.replaceWith(card(r)); });
+      band.appendChild(btn);
+      if (open) band.appendChild(cfgForm(r, () => { openCfg[r.model] = false; c.replaceWith(card(r)); }));
+      c.appendChild(band);
+    }
+    return c;
   }
 
   /** 卡片下方展開的設定表單：只改這個型號，或改成「系列*」套用整個系列 */
-  function cfgForm(card, r) {
+  function cfgForm(r, onClose) {
     const el = X().el;
-    const old = card.querySelector('.slcfg'); if (old) { old.remove(); return; }
     const rule = (R.rules || []).find((x) => x.name === (r.leadFrom || r.model)) || (R.rules || []).find((x) => x.name === r.model) || {};
     const name = el('input', { type: 'text', value: rule.name || r.model, maxlength: '60', 'aria-label': '套用到' });
     const lead = el('input', { type: 'number', min: '0', max: '24', step: '0.5', value: rule.lead === null || rule.lead === undefined ? '' : rule.lead, placeholder: '預設 ' + R.defMonths, 'aria-label': '交期月數' });
@@ -139,6 +183,7 @@
     const save = async (del) => {
       try {
         await X().api('stock.cfgSave', { name: name.value, lead: lead.value, manual: man.value, note: note.value, del: !!del });
+        openCfg[r.model] = false;
         X().toast(del ? '已清除，重新計算中…' : '已儲存，重新計算中…'); open(box);
       } catch (e) { X().toast(e.message); }
     };
@@ -156,11 +201,11 @@
       el('div', { class: 'admin-act' }, [
         el('button', { class: 'btn btn-primary btn-sm', text: '儲存', onclick: () => save(false) }),
         rule.name ? el('button', { class: 'btn btn-ghost btn-sm', text: '清除這條設定', onclick: () => save(true) }) : null,
-        el('button', { class: 'btn btn-ghost btn-sm', text: '取消', onclick: () => f.remove() })
+        el('button', { class: 'btn btn-ghost btn-sm', text: '取消', onclick: onClose })
       ])
     ]);
-    card.appendChild(f);
-    lead.focus();
+    setTimeout(() => lead.focus(), 0);
+    return f;
   }
 
   /** 全部手動設定一覽 */
@@ -257,5 +302,5 @@
   }
   function closeModal() { const m = document.getElementById('sl-modal'); if (m) m.remove(); }
 
-  window.GDStockLevel = { open: open, close() { closeModal(); } };
+  window.GDStockLevel = { open: open, close() { closeModal(); }, applyStyle: applyStyle, card: (r) => { const keep = R; R = R || { canCfg: false }; const c = card(r); R = keep; return c; } };
 })();

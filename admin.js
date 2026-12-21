@@ -290,6 +290,51 @@
     body.appendChild(rng('區塊高度', 'bh', 90, 200, 5));
     body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: 'PM 文字' }), seg([['same', '跟 Logo 同側'], ['left', '靠左']], 'pmside')]));
     body.appendChild(rng('標題列 Logo 大小', 'hlogo', 16, 40, 2));
+    // 庫存水位卡片：字體、顏色全部可自訂，旁邊即時預覽
+    const SLD = { slName: '#14181F', slNum: '#14181F', slHead: '#EFF1F4', slHeadInk: '#5B6472', slBad: '#B91C1C', slNear: '#B45309', slOk: '#15803D', slCfgBg: '#E6F1FB', slCfgInk: '#0C447C', slNumSize: 15, slNameSize: 17 };
+    const SLL = { slName: '型號文字', slNum: '數字文字', slHead: '欄名底色', slHeadInk: '欄名文字、單位', slBad: '低於水位（紅條、缺貨數字）', slNear: '接近水位', slOk: '正常', slCfgBg: '設定區底色', slCfgInk: '設定區文字' };
+    Object.keys(SLD).forEach((k) => { if (card[k] === undefined) card[k] = SLD[k]; });
+    const slDemo = el('div', { class: 'sl-demo' });
+    const SAMPLE = [{ model: 'SE215SPE-A', yq: 210, last: 179, avg: 18, lead: 2, safety: 36, manual: false, stock: 0, found: true, cover: 0, gap: 36, status: '低於水位', leadFrom: '' },
+      { model: 'MV7+', yq: 46, last: 12, avg: 3.9, lead: 2, safety: 8, manual: false, stock: 9, found: true, cover: 2.3, gap: 0, status: '接近水位', leadFrom: '' }];
+    function slDraw() {
+      const SL = window.GDStockLevel; slDemo.textContent = '';
+      if (!SL || !SL.card) { slDemo.appendChild(el('p', { class: 'muted small', text: '（預覽載入中）' })); return; }
+      SL.applyStyle(slDemo, card);
+      SAMPLE.forEach((r) => {
+        const c = SL.card(r);
+        const band = el('div', { class: 'sl-cfg' }, [el('button', { type: 'button', class: 'sl-cfg-btn', text: '⚙ 設定交期／水位' })]);
+        band.firstChild.addEventListener('click', () => { band.classList.toggle('open'); band.firstChild.textContent = band.classList.contains('open') ? '▲ 收起設定' : '⚙ 設定交期／水位'; });
+        c.appendChild(band); slDemo.appendChild(c);
+      });
+    }
+    const slInputs = {};
+    const slGrid = el('div', { class: 'theme-grid' }, Object.keys(SLL).map((k) => {
+      const i = el('input', { type: 'color', value: card[k], 'aria-label': SLL[k] });
+      i.addEventListener('input', () => { card[k] = i.value.toUpperCase(); slDraw(); });
+      slInputs[k] = i;
+      return el('label', {}, [i, SLL[k]]);
+    }));
+    const slRng = (label, key, lo, hi) => {
+      const v = el('span', { class: 'small', text: card[key] + 'px' });
+      const r = el('input', { type: 'range', min: String(lo), max: String(hi), step: '1', 'aria-label': label });
+      r.value = String(card[key]);
+      r.addEventListener('input', () => { card[key] = Math.round(Number(r.value)); v.textContent = card[key] + 'px'; slDraw(); });
+      slInputs[key] = r;
+      return el('div', { class: 'nrow' }, [el('span', { class: 'small', text: label }), r, v]);
+    };
+    body.appendChild(el('div', { class: 'label', text: '庫存水位卡片' }));
+    body.appendChild(el('p', { class: 'muted small', text: '每個型號卡片的字體大小和顏色；下面的範例會跟著變，可以點「⚙ 設定交期／水位」看展開的樣子。' }));
+    body.appendChild(slGrid);
+    body.appendChild(slRng('數字大小', 'slNumSize', 12, 24));
+    body.appendChild(slRng('型號大小', 'slNameSize', 13, 26));
+    body.appendChild(el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-ghost', text: '庫存水位恢復預設顏色', onclick: () => {
+      Object.keys(SLD).forEach((k) => { card[k] = SLD[k]; if (slInputs[k]) { slInputs[k].value = String(SLD[k]); } });
+      slInputs.slNumSize.nextSibling.textContent = SLD.slNumSize + 'px'; slInputs.slNameSize.nextSibling.textContent = SLD.slNameSize + 'px';
+      slDraw();
+    } })]));
+    body.appendChild(slDemo);
+    slDraw();
     body.appendChild(field('網站名稱', name, '左上角粗體那行，例如 GD audio'));
     body.appendChild(field('副標', sub, '名稱下面那行小字，例如 業務總入口'));
     const save = el('button', { class: 'btn btn-primary big', text: '儲存' });
