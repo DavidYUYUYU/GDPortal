@@ -4,17 +4,19 @@
 (function () {
   'use strict';
   const X = () => window.GDX;
-  let box = null, A = null, tab = 'users', q = '';
+  let box = null, A = null, J = null, tab = 'users', q = '';
   const WD = ['', '週一', '週二', '週三', '週四', '週五', '週六', '週日'];
   const ROLE_CLS = { 管理者: 'info', PM: 'busy', 業務: 'ok', 檢視者: 'muted' };
-  const ROLE_DESC = { 業務: '一般業務：訂貨申請、查價、樣品、維修', PM: '可以處理訂貨申請（改狀態）', 管理者: '全部權限，含帳號與權限管理', 檢視者: '只能看，不能送單或修改' };
+  const ROLE_DESC = { 業務: '一般業務：訂貨申請、查價、樣品、維修', PM: '負責品牌的訂貨、型號清單、停產清單', 管理者: '全部權限，含帳號與權限管理', 檢視者: '只能看，不能送單或修改' };
 
   async function load() {
     const el = X().el;
     box.textContent = '';
     box.appendChild(header());
     box.appendChild(el('p', { class: 'muted', text: '載入中…' }));
-    try { A = await X().api('admin.list'); } catch (e) {
+    const isAdmin = X().me().role === '管理者';
+    if (!isAdmin) { A = null; tab = 'join'; }   // 指定審核人（非管理者）只看得到加入申請
+    try { if (isAdmin) A = await X().api('admin.list'); J = await X().api('join.list'); } catch (e) {
       box.textContent = ''; box.appendChild(header());
       box.appendChild(el('p', { class: 'warn', text: '載入失敗：' + e.message })); return;
     }
@@ -25,7 +27,7 @@
     const el = X().el;
     return el('div', { class: 'sv-head' }, [
       el('button', { class: 'btn btn-outline', text: '← 首頁', onclick: () => { location.hash = ''; } }),
-      el('h1', { text: '帳號與權限' }),
+      el('h1', { text: X().me().role === '管理者' ? '帳號與權限' : '加入申請' }),
       el('button', { class: 'btn btn-ghost', text: '重新整理', onclick: load })
     ]);
   }
@@ -39,13 +41,66 @@
     closeModal();
     box.textContent = '';
     box.appendChild(header());
-    const tabs = [['users', '帳號', A.users.filter((u) => u.on).length], ['perms', '區塊權限', 0], ['notify', '通知與排程', 0]];
+    const tabs = A ? [['users', '帳號', A.users.filter((u) => u.on).length], ['join', '加入申請', J ? J.pending.length : 0], ['perms', '區塊權限', 0], ['notify', '通知與排程', 0], ['site', '網站外觀', 0]]
+      : [['join', '加入申請', J ? J.pending.length : 0]];
     box.appendChild(el('div', { class: 'seg sv-tabs', role: 'tablist' }, tabs.map((t) =>
       el('button', { class: tab === t[0] ? 'on' : '', role: 'tab', 'aria-selected': String(tab === t[0]), onclick: () => { tab = t[0]; render(); } },
         [t[1] + (t[2] ? '（' + t[2] + '）' : '')]))));
     const body = el('div', { class: 'panel sv-body' });
     box.appendChild(body);
-    if (tab === 'users') usersTab(body); else if (tab === 'perms') permsTab(body); else notifyTab(body);
+    if (tab === 'join') joinTab(body); else if (tab === 'users') usersTab(body); else if (tab === 'perms') permsTab(body); else if (tab === 'site') siteTab(body); else notifyTab(body);
+  }
+
+  /* ---------- 加入申請：核准就自動建帳號 ---------- */
+
+  function joinTab(body) {
+    const el = X().el;
+    if (!J.open) body.appendChild(el('p', { class: 'warn small', text: '目前「系統設定 → 開放加入申請」是「否」，新的人沒辦法送申請。' }));
+    body.appendChild(el('p', { class: 'muted small', text: '不在名單的 Google 帳號登入後可以送出申請。核准＝自動新增帳號並寄 Email 通知他；拒絕也會寄信（可以寫原因）。' + (J.isAdmin ? '' : '你是指定審核人，只能給「業務」或「檢視者」角色。') }));
+    if (!J.pending.length) body.appendChild(el('p', { class: 'muted', text: '目前沒有待審核的申請。' }));
+    J.pending.forEach((p) => {
+      const role = el('select', { 'aria-label': p.name + ' 的角色' }, J.roles.map((r) => el('option', { value: r, text: r + '　— ' + ROLE_DESC[r] })));
+      role.value = '業務';
+      const name = el('input', { maxlength: '40', 'aria-label': '姓名' }); name.value = p.name;
+      const brands = el('input', { maxlength: '200', placeholder: '空白＝全部，例如 Shure,ifi', 'aria-label': '可訂貨品牌' });
+      const cks = (J.brands || []).map((b) => { const c = el('input', { type: 'checkbox' }); return [b.brand, c, el('label', { class: 'ck' }, [c, b.brand])]; });
+      const pm = el('div', { class: 'field' }, [el('label', { text: '負責訂貨的品牌（訂貨 PM）' }), el('div', { class: 'nrow' }, cks.map((x) => x[2]))]);
+      const syncPm = () => { pm.hidden = !(J.isAdmin && cks.length && (role.value === 'PM' || role.value === '管理者')); };
+      role.addEventListener('change', syncPm); syncPm();
+      const ok = el('button', { class: 'btn btn-primary', text: '核准加入' });
+      const no = el('button', { class: 'btn btn-ghost', text: '拒絕' });
+      ok.addEventListener('click', async () => {
+        if (role.value === '管理者' && !window.confirm('要給 ' + p.email + '「管理者」權限？管理者可以改所有帳號和權限。')) return;
+        ok.disabled = no.disabled = true;
+        try {
+          J = await X().api('join.approve', { email: p.email, name: name.value.trim(), role: role.value, brands: brands.value.trim(), pmBrands: pm.hidden ? undefined : cks.filter((x) => x[1].checked).map((x) => x[0]) });
+          X().toast('已核准，已寄 Email 通知 ' + (name.value.trim() || p.email));
+          if (A) A = await X().api('admin.list');
+          render();
+        } catch (e) { X().toast(e.message); ok.disabled = no.disabled = false; }
+      });
+      no.addEventListener('click', async () => {
+        const why = window.prompt('拒絕 ' + p.name + '（' + p.email + '）的申請。\n要告訴他原因嗎？（可以空白，會寫在通知信裡）', '');
+        if (why === null) return;
+        ok.disabled = no.disabled = true;
+        try { J = await X().api('join.reject', { email: p.email, reason: why.trim() }); X().toast('已拒絕'); render(); }
+        catch (e) { X().toast(e.message); ok.disabled = no.disabled = false; }
+      });
+      body.appendChild(el('div', { class: 'nrule' }, [
+        el('div', { class: 'nrule-top' }, [el('b', { text: p.name + '　' + p.email }), el('span', { class: 'muted small', text: '申請時間 ' + p.at })]),
+        p.note ? el('p', { class: 'small', text: '說明：' + p.note }) : null,
+        el('div', { class: 'grid2' }, [field('姓名', name), field('角色', role), field('可訂貨品牌', brands)]),
+        pm,
+        el('div', { class: 'admin-act' }, [ok, no])
+      ]));
+    });
+    if (J.done.length) {
+      body.appendChild(el('div', { class: 'label', text: '最近處理過的' }));
+      body.appendChild(el('div', { class: 'rows' }, J.done.map((d) => el('div', { class: 'srow' }, [
+        el('div', { class: 'srow-main' }, [el('b', { text: d.name + '　' + d.email }),
+          el('span', { class: 'muted small', text: d.byAt + '｜' + d.by + (d.role ? '｜角色 ' + d.role : '') + (d.reason ? '｜' + d.reason : '') })]),
+        tag(d.status, d.status === '已核准' ? 'ok' : 'bad')]))));
+    }
   }
 
   /* ---------- 帳號 ---------- */
@@ -68,7 +123,7 @@
       L.forEach((u) => list.appendChild(el('div', { class: 'srow' }, [
         el('button', { class: 'srow-main', onclick: () => userForm(u) }, [
           el('b', { text: u.name || '（未填姓名）' }),
-          el('span', { class: 'muted small', text: u.email + (u.brands ? '｜可訂貨：' + u.brands : '') + '｜可用 ' + u.sections.length + ' 個區塊' })
+          el('span', { class: 'muted small', text: u.email + (u.pmOf && u.pmOf.length ? '｜訂貨 PM：' + u.pmOf.join('、') : '') + (u.brands ? '｜可訂貨：' + u.brands : '') + '｜可用 ' + u.sections.length + ' 個區塊' })
         ]),
         tag(u.role || '未設定', ROLE_CLS[u.role]),
         u.on ? null : tag('停用', 'bad')
@@ -92,12 +147,26 @@
     const role = el('select', { id: 'au-role' }, A.roles.map((r) => el('option', { value: r, text: r + '　— ' + ROLE_DESC[r] })));
     role.value = u ? (A.roles.indexOf(u.role) >= 0 ? u.role : '業務') : '業務';
     const on = el('input', { type: 'checkbox', id: 'au-on' }); on.checked = u ? u.on : true;
+    // 負責訂貨品牌：勾了就等於把他的 Email 填進「通知設定 → 品牌與訂貨 PM」
+    const mine = u ? (u.pmOf || []) : [];
+    const pmCks = (A.orderBrands || []).map((b) => {
+      const c = el('input', { type: 'checkbox', 'aria-label': '負責 ' + b.brand }); c.checked = mine.indexOf(b.brand) >= 0;
+      return [b.brand, c, el('label', { class: 'ck' }, [c, b.brand + (b.on ? '' : '（停用中）')])];
+    });
+    const pmBox = el('div', { class: 'field' }, [
+      el('div', { class: 'label', text: '負責訂貨的品牌（訂貨 PM）' }),
+      pmCks.length ? el('div', { class: 'nrow' }, pmCks.map((x) => x[2])) : el('p', { class: 'muted small', text: '還沒有訂貨品牌，請到「業務訂貨 → 通知設定」新增。' }),
+      el('p', { class: 'muted small', text: '勾選＝這個人是該品牌的訂貨 PM：會收到該品牌的新申請／急件通知，可以處理訂單、管理型號清單與停產清單。等同「通知設定 → 品牌與訂貨 PM」填他的 Email，兩邊會同步。' })
+    ]);
+    const syncPm = () => { pmBox.hidden = !(role.value === 'PM' || role.value === '管理者'); };
+    role.addEventListener('change', syncPm); syncPm();
     const kids = [
       field('Google 帳號 Email *', inp('au-email', u ? u.email : '', { type: 'email', autocomplete: 'off', autocapitalize: 'off', readonly: u ? true : null, placeholder: 'name@gmail.com' }),
         isNew ? '要跟他登入用的 Google 帳號一模一樣' : 'Email 不能改；換帳號請新增一筆，舊的停用'),
       field('姓名', inp('au-name', u ? u.name : '', { maxlength: '40', placeholder: '首頁會顯示「午安，姓名」' })),
       field('角色', role),
       field('可訂貨品牌', inp('au-brands', u ? u.brands : '', { maxlength: '200', placeholder: '空白＝全部，例如 Shure,ifi' })),
+      pmBox,
       field('備註', inp('au-note', u ? u.note : '', { maxlength: '200' })),
       el('label', { class: 'ck', for: 'au-on' }, [on, '啟用（取消勾選＝停用，馬上不能登入）'])
     ];
@@ -109,7 +178,8 @@
     kids.push(el('div', { class: 'mact' }, [
       el('button', { class: 'btn btn-ghost', text: '取消', onclick: closeModal }),
       el('button', { class: 'btn btn-primary', text: isNew ? '新增' : '儲存', onclick: async (e) => {
-        const d = { isNew: isNew, email: v('au-email'), name: v('au-name'), role: role.value, brands: v('au-brands'), note: v('au-note'), on: on.checked };
+        const d = { isNew: isNew, email: v('au-email'), name: v('au-name'), role: role.value, brands: v('au-brands'), note: v('au-note'), on: on.checked , pmBrands: pmBox.hidden ? [] : pmCks.filter((x) => x[1].checked).map((x) => x[0]) };
+        if (pmBox.hidden && mine.length && !window.confirm('角色改成「' + role.value + '」會把他從 ' + mine.join('、') + ' 的訂貨 PM 拿掉，確定？')) return;
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) { X().toast('Email 格式不對'); return; }
         if (u && u.on && !d.on && !window.confirm('停用 ' + (u.name || u.email) + '？停用後馬上不能登入。')) return;
         e.target.disabled = true;
@@ -118,6 +188,147 @@
       } })
     ]));
     modal(isNew ? '新增帳號' : (u.name || u.email), kids);
+  }
+
+  /* ---------- 網站外觀：左上角名稱、副標、Logo ---------- */
+
+  async function siteTab(body) {
+    const el = X().el;
+    body.appendChild(el('p', { class: 'muted small', text: '載入中…' }));
+    let S;
+    try { S = await X().api('admin.site'); } catch (e) { body.textContent = '讀取失敗：' + e.message; return; }
+    body.textContent = '';
+    body.appendChild(el('p', { class: 'muted small', text: '改左上角的名稱和圖片，所有人重新整理後就會看到（登入畫面也會換）。圖片會自動縮成 128×128，存在試算表，不用另外放雲端。' }));
+    let logo = S.logo || '';
+    const name = el('input', { value: S.name, maxlength: '30', id: 'st-name' });
+    const sub = el('input', { value: S.sub, maxlength: '40', id: 'st-sub' });
+    const mark = el('span', { class: 'logo-mark' });
+    const pb = el('b'), ps = el('small');
+    const prev = el('div', { class: 'site-prev' }, [el('span', { class: 'logo' }, [mark, el('span', { class: 'logo-text' }, [pb, ps])])]);
+    function draw() {
+      mark.textContent = ''; mark.classList.toggle('img', !!logo);
+      if (logo) mark.appendChild(el('img', { src: logo, alt: '' }));
+      else mark.textContent = ((name.value || 'GD').match(/[A-Za-z0-9]+|[^\sA-Za-z0-9]/g) || ['GD'])[0].slice(0, 2).toUpperCase();
+      pb.textContent = name.value || 'GD audio'; ps.textContent = sub.value;
+    }
+    name.addEventListener('input', draw); sub.addEventListener('input', draw);
+    const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml', hidden: true, 'aria-label': '選擇 Logo 圖片' });
+    file.addEventListener('change', async () => {
+      const f = file.files[0]; file.value = '';
+      if (!f) return;
+      if (f.size > 5 * 1024 * 1024) { X().toast('圖片超過 5MB，請換小一點的'); return; }
+      try { logo = await shrink(f); draw(); X().toast('已換上預覽，按「儲存」才會生效'); }
+      catch (e) { X().toast('讀不了這張圖：' + e.message); }
+    });
+    body.appendChild(el('div', { class: 'label', text: '預覽' }));
+    body.appendChild(prev);
+    body.appendChild(el('div', { class: 'admin-act' }, [
+      el('button', { class: 'btn btn-outline', text: '上傳 Logo 圖片', onclick: () => file.click() }),
+      el('button', { class: 'btn btn-ghost', text: '改回文字 Logo', onclick: () => { logo = ''; draw(); } }), file
+    ]));
+    body.appendChild(el('p', { class: 'muted small', text: '建議用正方形、背景透明的 PNG。沒有圖片時，會用名稱的前兩個字母當 Logo。' }));
+    // 配色：改了馬上套到整個網頁預覽，按「儲存」才會存到後端
+    const DEF = { primary: '#14181F', onPrimary: '#FFFFFF', ink: '#14181F', muted: '#5B6472', bg: '#F4F5F7', card: '#FFFFFF', link: '#1D4ED8', line: '#E3E6EB' };
+    const LBL = { primary: '主要按鈕、已選取的分頁', onPrimary: '主要按鈕上的文字', ink: '內文文字', muted: '次要文字（說明、小字）', bg: '頁面背景', card: '卡片背景', link: '連結文字', line: '框線' };
+    const PRE = [['預設黑', {}], ['Shure 藍', { primary: '#0A3D91', link: '#0A3D91' }], ['深綠', { primary: '#14532D', link: '#15803D' }], ['酒紅', { primary: '#7F1D1D', link: '#B91C1C' }]];
+    let theme = Object.assign({}, S.theme || {});
+    const cur = (k) => theme[k] || DEF[k];
+    const lum = (h) => { const c = [1, 3, 5].map((i) => { const v = parseInt(h.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const warn = el('p', { class: 'small warn', role: 'status' });
+    const inputs = {};
+    function preview() {
+      X().applyTheme(theme);
+      const bad = [];
+      if (ratio(cur('primary'), cur('onPrimary')) < 4.5) bad.push('主要按鈕的文字跟底色太接近');
+      if (ratio(cur('ink'), cur('card')) < 4.5) bad.push('內文文字跟卡片背景太接近');
+      if (ratio(cur('muted'), cur('card')) < 3) bad.push('次要文字太淡');
+      if (ratio(cur('link'), cur('card')) < 3) bad.push('連結顏色太淡');
+      warn.textContent = bad.length ? '⚠ ' + bad.join('、') + '，有些人會看不清楚' : '';
+    }
+    const grid = el('div', { class: 'theme-grid' }, Object.keys(DEF).map((k) => {
+      const i = el('input', { type: 'color', value: cur(k), 'aria-label': LBL[k] });
+      i.addEventListener('input', () => { theme[k] = i.value.toUpperCase(); preview(); });
+      inputs[k] = i;
+      return el('label', {}, [i, LBL[k]]);
+    }));
+    const setAll = (t) => { theme = Object.assign({}, t); Object.keys(inputs).forEach((k) => { inputs[k].value = cur(k); }); preview(); };
+    body.appendChild(el('div', { class: 'label', text: '配色（整個網頁）' }));
+    body.appendChild(el('p', { class: 'muted small', text: '改了馬上套用在整個網頁讓你看效果；按下面「儲存」後所有人都會換。顏色太接近會提醒。背景建議用淺色（輸入框、表格是白底，深色背景會不協調）。' }));
+    body.appendChild(el('div', { class: 'presets' }, PRE.map((p) => el('button', { type: 'button', onclick: () => setAll(p[1]) },
+      [(() => { const d = el('i'); d.style.background = p[1].primary || DEF.primary; return d; })(), p[0]]))));
+    body.appendChild(grid);
+    body.appendChild(warn);
+    body.appendChild(el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-ghost', text: '恢復預設配色', onclick: () => setAll({}) }),
+      el('button', { class: 'btn btn-ghost', text: '還原成已儲存的', onclick: () => setAll(S.theme || {}) })]));
+    // 訂貨卡片：標題列底色、品牌用 Logo 或文字、型號用表格或一行
+    const card = Object.assign({ head: '#E6F1FB', brand: 'logo', items: 'table', blogo: 44, bpos: 'left', bw: 240, bh: 130, pmside: 'same', hlogo: 24 }, S.card || {});
+    const seg = (opts, key) => { const box = el('div', { class: 'presets' }); const draw = () => { box.textContent = ''; opts.forEach((o) => box.appendChild(el('button', { type: 'button', class: card[key] === o[0] ? 'on' : '', 'aria-pressed': String(card[key] === o[0]), onclick: () => { card[key] = o[0]; draw(); syncHead(); } }, [o[1]]))); }; draw(); return box; };
+    const headPick = el('input', { type: 'color', value: card.head === 'none' ? '#FFFFFF' : card.head, 'aria-label': '自訂標題列底色' });
+    headPick.addEventListener('input', () => { card.head = headPick.value.toUpperCase(); syncHead(); });
+    const headSeg = seg([['#E6F1FB', '淡藍'], ['#FAEEDA', '淡黃'], ['#EFEFEF', '淡灰'], ['none', '不要底色']], 'head');
+    const demo = el('div', { class: 'ocard-hd' }, [el('b', { text: 'R20261218-001' }), el('span', { text: 'Shure ｜' }), el('b', { text: '2026-12-18' })]);
+    function syncHead() { demo.style.background = card.head === 'none' ? 'transparent' : card.head; if (card.head !== 'none') headPick.value = card.head; }
+    body.appendChild(el('div', { class: 'label', text: '訂貨卡片' }));
+    body.appendChild(el('p', { class: 'muted small', text: '每張訂貨單最上面那條標題列的底色，用來分清楚每一筆；品牌 Logo 在「業務訂貨 → 型號清單」選品牌後上傳。' }));
+    body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: '標題列底色' }), headSeg, headPick]));
+    body.appendChild(demo); syncHead();
+    body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: '品牌顯示' }), seg([['logo', 'Logo（沒上傳的品牌顯示文字）'], ['text', '文字']], 'brand')]));
+    body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: '型號顯示' }), seg([['table', '表格'], ['line', '一行']], 'items')]));
+    // 品牌區塊（新增申請選品牌那排）＋標題列 Logo 大小
+    const rng = (label, key, lo, hi, step) => {
+      const v = el('span', { class: 'small', text: card[key] + 'px' });
+      const r = el('input', { type: 'range', min: String(lo), max: String(hi), step: String(step), 'aria-label': label });
+      r.value = String(card[key]);
+      r.addEventListener('input', () => { card[key] = Math.round(Number(r.value)); v.textContent = card[key] + 'px'; });
+      return el('div', { class: 'nrow' }, [el('span', { class: 'small', text: label }), r, v]);
+    };
+    body.appendChild(el('div', { class: 'label', text: '品牌區塊（新增申請選品牌）' }));
+    body.appendChild(rng('Logo 大小', 'blogo', 20, 90, 2));
+    body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: 'Logo 位置' }), seg([['left', '靠左'], ['center', '置中'], ['right', '靠右']], 'bpos')]));
+    body.appendChild(rng('區塊寬度', 'bw', 180, 320, 10));
+    body.appendChild(rng('區塊高度', 'bh', 90, 200, 5));
+    body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: 'PM 文字' }), seg([['same', '跟 Logo 同側'], ['left', '靠左']], 'pmside')]));
+    body.appendChild(rng('標題列 Logo 大小', 'hlogo', 16, 40, 2));
+    body.appendChild(field('網站名稱', name, '左上角粗體那行，例如 GD audio'));
+    body.appendChild(field('副標', sub, '名稱下面那行小字，例如 業務總入口'));
+    const save = el('button', { class: 'btn btn-primary big', text: '儲存' });
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        const t = {}; Object.keys(theme).forEach((k) => { if (theme[k] && theme[k] !== DEF[k]) t[k] = theme[k]; });
+        const r = await X().api('admin.siteSave', { name: name.value.trim(), sub: sub.value.trim(), logo: logo, theme: t, card: card });
+        const st = X().site(); if (st) st.card = r.card;
+        S = r;
+        X().applySite(r); X().toast('已儲存，其他人重新整理後就會看到');
+      } catch (e) { X().toast(e.message); }
+      save.disabled = false;
+    });
+    body.appendChild(save);
+    draw();
+  }
+
+  /** 圖片縮成 128×128（等比例置中，透明背景），先試 PNG，太大改 WebP */
+  function shrink(f) {
+    return new Promise((ok, bad) => {
+      const img = new Image(), rd = new FileReader();   // 用 data URL（網頁的安全設定不允許 blob: 圖片）
+      img.onload = () => {
+        const N = 128, c = document.createElement('canvas'); c.width = N; c.height = N;
+        const k = Math.min(N / (img.naturalWidth || N), N / (img.naturalHeight || N));
+        const w = Math.round((img.naturalWidth || N) * k), h = Math.round((img.naturalHeight || N) * k);
+        const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+        g.drawImage(img, (N - w) / 2, (N - h) / 2, w, h);
+        let out = c.toDataURL('image/png');
+        if (out.length > 40000) out = c.toDataURL('image/webp', 0.85);
+        if (!/^data:image\/(png|webp)/.test(out) || out.length > 40000) out = c.toDataURL('image/jpeg', 0.85);
+        if (out.length > 45000) { bad(new Error('壓縮後還是太大')); return; }
+        ok(out);
+      };
+      img.onerror = () => bad(new Error('不是可以開的圖片'));
+      rd.onload = () => { img.src = rd.result; };
+      rd.onerror = () => bad(new Error('讀檔失敗'));
+      rd.readAsDataURL(f);
+    });
   }
 
   /* ---------- 區塊權限 ---------- */
@@ -350,7 +561,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
   window.GDAdmin = {
-    open(container) { box = container; if (/^#admin\/notify/.test(location.hash)) tab = 'notify'; load(); },
+    open(container) { box = container; if (/^#admin\/notify/.test(location.hash)) tab = 'notify'; if (/^#admin\/join/.test(location.hash)) tab = 'join'; load(); },
     close() { closeModal(); }
   };
 })();

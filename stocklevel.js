@@ -1,4 +1,4 @@
-/* GD 業務總入口 — 庫存水位頁面 v0.7.0
+/* GD 業務總入口 — 庫存水位頁面 v1.7.2（只算可賣的倉）
  * 資料只放記憶體，不寫進瀏覽器儲存。
  */
 (function () {
@@ -53,6 +53,7 @@
       stat(cnt['低於水位'], '低於水位', 'bad'), stat(cnt['接近水位'], '接近水位', 'hi'),
       stat(cnt['正常'], '正常'), stat(cnt['今年無銷售'], '今年無銷售')
     ]));
+    body.appendChild(whPanel());
     if (R.notFound) body.appendChild(el('p', { class: 'muted small', text: '有 ' + R.notFound + ' 個今年有賣的型號在庫存表找不到（庫存當 0 計算），可能是寫法不同。' }));
 
     const FILTERS = ['需要注意', '低於水位', '接近水位', '正常', '今年無銷售', '全部'];
@@ -79,6 +80,29 @@
       body.appendChild(el('div', { class: 'label', text: '停產但還有庫存（' + R.disc.length + '）' }));
       body.appendChild(el('div', { class: 'rows' }, R.disc.map((d) => el('div', { class: 'row' }, [el('span', { text: d.model }), el('span', { class: 'row-r', text: '庫存 ' + d.stock })]))));
     }
+  }
+
+  /** 哪些倉的庫存算進水位：只計可賣的倉，借出、維修、樣品等不算 */
+  function whPanel() {
+    const el = X().el, W = R.warehouses || [];
+    if (!W.length) return el('p', { class: 'muted small', text: '庫存表沒有倉庫欄，全部數量都算進水位。' });
+    const on = W.filter((w) => w.on), off = W.filter((w) => !w.on);
+    const d = el('details', { class: 'help' }, [el('summary', { text: '計入水位的倉庫：' + (on.map((w) => w.name).join('、') || '（沒有）') + (off.length ? '　｜不計入：' + off.map((w) => w.name).join('、') : '') })]);
+    d.appendChild(el('p', { class: 'muted small', text: (R.whCustom ? '目前是自訂的倉庫清單。' : '目前是預設：名稱有「借、維修、不良、報廢、樣品、展示、寄賣、待驗、退貨」的倉不算，其他都算。') + '數量是這份庫存表各倉的總數。查價頁的庫存也照這個算。' }));
+    const cks = W.map((w) => { const c = el('input', { type: 'checkbox', 'aria-label': '計入 ' + w.name }); c.checked = w.on; c.disabled = !R.canWh; return [w, c]; });
+    d.appendChild(el('div', { class: 'whgrid' }, cks.map((x) => el('label', { class: 'ck' }, [x[1], x[0].name + '（' + x[0].qty + '）']))));
+    if (R.canWh) {
+      const save = async (reset) => {
+        try {
+          await X().api('stock.whSave', { list: cks.filter((x) => x[1].checked).map((x) => x[0].name), reset: !!reset });
+          X().toast('已儲存，重新計算中…'); open(box);
+        } catch (e) { X().toast(e.message); }
+      };
+      d.appendChild(el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-primary', text: '儲存並重新計算', onclick: () => save(false) }),
+        R.whCustom ? el('button', { class: 'btn btn-ghost', text: '改回預設', onclick: () => save(true) }) : null]));
+    } else d.appendChild(el('p', { class: 'muted small', text: '要改請找管理者。' }));
+    if (off.length && !R.whCustom) d.open = false;
+    return d;
   }
 
   function stat(n, label, cls) {
