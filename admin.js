@@ -241,7 +241,6 @@
     const hideCk = el('input', { type: 'checkbox', 'aria-label': 'Logo 已含品牌字，隱藏文字名稱' }); hideCk.checked = !!lst.hideText;
     hideCk.addEventListener('change', () => { lst.hideText = hideCk.checked; lsApply(); });
     body.appendChild(lsRng('頂端列 Logo 高度', 'h', 28, 64, 2));
-    body.appendChild(lsRng('登入畫面 Logo 高度', 'lh', 40, 140, 4));
     body.appendChild(el('label', { class: 'ck' }, [hideCk, 'Logo 已含品牌字（不顯示旁邊的名稱和副標）']));
     // 配色：改了馬上套到整個網頁預覽，按「儲存」才會存到後端
     const DEF = { primary: '#14181F', onPrimary: '#FFFFFF', ink: '#14181F', muted: '#5B6472', bg: '#F4F5F7', card: '#FFFFFF', link: '#1D4ED8', line: '#E3E6EB' };
@@ -306,6 +305,54 @@
     body.appendChild(rng('區塊高度', 'bh', 90, 200, 5));
     body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: 'PM 文字' }), seg([['same', '跟 Logo 同側'], ['left', '靠左']], 'pmside')]));
     body.appendChild(rng('標題列 Logo 大小', 'hlogo', 16, 40, 2));
+
+    // 品牌風格：某個品牌的訂貨畫面用自己的顏色（例如 Shure：黑＋螢光綠、直角），一眼就知道在訂哪個牌子
+    const BT_DEF = { on: false, dark: '#000000', accent: '#B2FF33', gray: '#F2F2F2', square: true };
+    const SHURE_DEF = { on: true, dark: '#000000', accent: '#B2FF33', gray: '#F2F2F2', square: true };
+    card.bt = Object.assign({}, card.bt || {});
+    const btBrands = ((A && A.orderBrands) || []).map((x) => x.brand).filter(Boolean);
+    Object.keys(card.bt).forEach((b) => { if (btBrands.indexOf(b) < 0) btBrands.push(b); });
+    if (!btBrands.length) btBrands.push('Shure');
+    body.appendChild(el('div', { class: 'label', text: '品牌風格（訂貨頁）' }));
+    body.appendChild(el('p', { class: 'muted small', text: '開了的品牌，在訂貨頁選到它時，品牌方塊、類別列、型號方塊、送出列和訂貨卡片都換成這組顏色；沒開的品牌維持原本樣子。重點色上的字會自動選黑或白，確保看得清楚。' }));
+    const btBox = el('div', { class: 'bt-admin' });
+    body.appendChild(btBox);
+    function btDemo(b, t) {
+      const d = el('div', { class: 'bt bt-demo' }, [
+        el('div', { class: 'bsel' }, [el('div', { class: 'bsel-b bt-b on' }, [el('b', { text: b }), el('span', { class: 'small', text: '負責 PM：David Yu' })])]),
+        el('div', { class: 'chips catchips' }, ['耳機', '無線', '配件'].map((c, i) => el('span', { class: 'chip' + (i ? '' : ' on'), text: c }))),
+        el('div', { class: 'rows res' }, ['SE215SPE-A', 'MV7+'].map((m) => el('div', { class: 'pick' }, [el('b', { text: m }), el('span', { class: 'muted small', text: '品名' }), el('span', { class: 'plus', text: '＋' })]))),
+        el('div', { class: 'sendbar' }, [el('span', { class: 'sendbar-t', text: '已選 2 個型號・共 3 件' }), el('span', { class: 'btn btn-primary big', text: '送出申請' })]),
+        el('div', { class: 'ocard bt' }, [el('div', { class: 'ocard-hd' }, [el('b', { class: 'oid', text: 'R20261221-001' }), el('span', { class: 'btext', text: b }), el('span', { class: 'stag info', text: '已下訂' })]),
+          el('table', { class: 'oitems' }, [el('thead', {}, [el('tr', {}, ['型號', '申請', '下訂'].map((h) => el('th', { text: h })))]), el('tbody', {}, [el('tr', {}, ['SE215SPE-A', '1', '1'].map((v) => el('td', { text: v })))])])])
+      ]);
+      X().applyBt(d, t); d.querySelectorAll('.ocard.bt,.bsel-b').forEach((n) => X().applyBt(n, t));
+      return d;
+    }
+    function btDraw() {
+      btBox.textContent = '';
+      btBrands.forEach((b) => {
+        const t = Object.assign({}, b === 'Shure' && !card.bt[b] ? SHURE_DEF : BT_DEF, card.bt[b] || {});
+        card.bt[b] = t;
+        const on = el('input', { type: 'checkbox', 'aria-label': b + ' 用品牌風格' }); on.checked = !!t.on;
+        const demo = t.on ? btDemo(b, t) : null;
+        const redraw = () => { if (!t.on) return; const n = btDemo(b, t); wrap.querySelector('.bt-demo').replaceWith(n); };
+        const pick = (k, label) => { const i = el('input', { type: 'color', value: t[k], 'aria-label': b + ' ' + label });
+          i.addEventListener('input', () => { t[k] = i.value.toUpperCase(); redraw(); }); return el('label', {}, [i, label]); };
+        const sq = el('input', { type: 'checkbox', 'aria-label': b + ' 直角' }); sq.checked = t.square !== false;
+        sq.addEventListener('change', () => { t.square = sq.checked; redraw(); });
+        on.addEventListener('change', () => { t.on = on.checked; btDraw(); });
+        const wrap = el('div', { class: 'bt-row' }, [
+          el('label', { class: 'ck' }, [on, el('b', { text: b }), el('span', { class: 'muted small', text: t.on ? '　用品牌風格' : '　維持原本樣子' })]),
+          t.on ? el('div', { class: 'theme-grid' }, [pick('dark', '主色（標題列、類別列）'), pick('accent', '重點色（選中、狀態、送出）'), pick('gray', '型號區底色')]) : null,
+          t.on ? el('div', { class: 'admin-act' }, [el('label', { class: 'ck' }, [sq, '直角（不要圓角）']),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: '套用 Shure 風格（黑＋螢光綠）', onclick: () => { Object.assign(t, SHURE_DEF); btDraw(); } })]) : null,
+          demo
+        ]);
+        btBox.appendChild(wrap);
+      });
+    }
+    btDraw();
     // 庫存水位卡片：字體、顏色全部可自訂，旁邊即時預覽
     const SLD = { slName: '#14181F', slNum: '#14181F', slHead: '#EFF1F4', slHeadInk: '#5B6472', slBad: '#B91C1C', slNear: '#B45309', slOk: '#15803D', slCfgBg: '#E6F1FB', slCfgInk: '#0C447C', slNumSize: 15, slNameSize: 17 };
     const SLL = { slName: '型號文字', slNum: '數字文字', slHead: '欄名底色', slHeadInk: '欄名文字、單位', slBad: '低於水位（紅條、缺貨數字）', slNear: '接近水位', slOk: '正常', slCfgBg: '設定區底色', slCfgInk: '設定區文字' };
@@ -389,13 +436,16 @@
     lBgPick.addEventListener('input', lBgDraw);
     body.appendChild(el('div', { class: 'label', text: '登入畫面' }));
     body.appendChild(el('p', { class: 'muted small', text: '還沒登入的人看到的畫面。登入前就讀得到，新手機、同事第一次打開也一樣；只會給名稱、Logo、這張圖和文字，不會露出任何資料。圖片會自動縮到寬 720 以內並壓縮，建議用橫的照片。' }));
-    body.appendChild(el('div', { class: 'admin-act' }, [
+    lPrev.classList.add('sticky-prev');   // 預覽固定在上面，往下拉控制項時圖片一直看得到
+    const lCtl = el('div', { class: 'login-ctl' });
+    body.appendChild(el('div', { class: 'login-sec' }, [lPrev, lCtl]));
+    lCtl.appendChild(el('div', { class: 'admin-act' }, [
       el('button', { class: 'btn btn-outline', text: '上傳登入大圖', onclick: () => lFile.click() }),
       el('button', { class: 'btn btn-ghost', text: '不要大圖', onclick: () => { loginImg = ''; lDraw(); } }), lFile
     ]));
-    body.appendChild(field('歡迎文字', ltext, '登入按鈕上面那行字，空白就用「請用公司授權的 Google 帳號登入」'));
-    body.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: '背景色' }), lBgSeg, lBgPick]));
-    body.appendChild(lPrev);
+    lCtl.appendChild(lsRng('登入畫面 Logo 高度', 'lh', 40, 140, 4));
+    lCtl.appendChild(field('歡迎文字', ltext, '登入按鈕上面那行字，空白就用「請用公司授權的 Google 帳號登入」'));
+    lCtl.appendChild(el('div', { class: 'nrow' }, [el('span', { class: 'small', text: '背景色' }), lBgSeg, lBgPick]));
     lBgDraw(); lDraw(); lsApply();
     body.appendChild(field('網站名稱', name, '左上角粗體那行，例如 GD audio'));
     body.appendChild(field('副標', sub, '名稱下面那行小字，例如 業務總入口'));

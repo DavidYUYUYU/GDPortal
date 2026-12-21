@@ -1,11 +1,11 @@
-/* GD 業務總入口 前端 v1.7.6
+/* GD 業務總入口 前端 v1.7.7
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.7.6';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.7.7';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -214,6 +214,15 @@
     t.style.setProperty('--login-logo-h', st.lh + 'px');
     t.classList.toggle('logo-only', st.hideText);
     return st;
+  }
+  /** 品牌風格的顏色 → CSS 變數；重點色上的字自動選黑或白（看得清楚） */
+  function applyBt(node, t) {
+    if (!node || !t) return;
+    const lum = (h) => { const n = parseInt(h.slice(1), 16), c = [n >> 16 & 255, n >> 8 & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    node.style.setProperty('--bt-dark', t.dark); node.style.setProperty('--bt-accent', t.accent); node.style.setProperty('--bt-gray', t.gray);
+    node.style.setProperty('--bt-on-accent', lum(t.accent) > 0.4 ? '#000000' : '#FFFFFF');
+    node.style.setProperty('--bt-on-dark', lum(t.dark) > 0.4 ? '#000000' : '#FFFFFF');
+    node.style.setProperty('--bt-r', t.square === false ? '10px' : '0px');
   }
   const LOGIN_IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/;
   function applyLogin(img, text, bg) {
@@ -993,7 +1002,7 @@
   }
   window.addEventListener('beforeunload', (e) => { if (Object.keys(stores).some((k) => stores[k].dirty())) { Object.keys(stores).forEach((k) => stores[k].flush()); e.preventDefault(); e.returnValue = ''; } });
 
-  window.GDX = { applySite: applySite, applyLogoStyle: applyLogoStyle, applyTheme: applyTheme, site: () => (D && D.site) || {}, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
+  window.GDX = { applyBt: applyBt, applySite: applySite, applyLogoStyle: applyLogoStyle, applyTheme: applyTheme, site: () => (D && D.site) || {}, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
     loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; }, isAdmin: () => !!(D && D.me.role === '管理者') };
 
   document.addEventListener('DOMContentLoaded', () => { try { const s = JSON.parse(localStorage.getItem('gd_site') || 'null'); if (s) applySite(s); } catch (e) { /* 沒存過 */ } bind(); initGsi(); });

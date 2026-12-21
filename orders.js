@@ -10,7 +10,9 @@
 
   const STEP = ['已登記', '已通知訂貨 PM', '已下訂', '已到貨'];
   /** 訂貨卡片樣式（網站外觀設定）＋品牌 Logo */
-  const cardStyle = () => Object.assign({ head: '#E6F1FB', brand: 'logo', items: 'table', blogo: 44, bpos: 'left', bw: 240, bh: 130, pmside: 'same', hlogo: 24 }, (X().site() || {}).card || {});
+  const cardStyle = () => Object.assign({ head: '#E6F1FB', brand: 'logo', items: 'table', blogo: 44, bpos: 'left', bw: 240, bh: 130, pmside: 'same', hlogo: 24, bt: { Shure: { on: true, dark: '#000000', accent: '#B2FF33', gray: '#F2F2F2', square: true } } }, (X().site() || {}).card || {});
+  /** 這個品牌有沒有開「品牌風格」 */
+  const btOf = (b) => { const t = (cardStyle().bt || {})[b]; return t && t.on ? t : null; };
   function brandMark(b, big) {
     const el = X().el, src = (I && I.brandLogo || {})[b];
     const cs = cardStyle();
@@ -143,6 +145,9 @@
     if (!I.brands.length) { body.appendChild(el('p', { class: 'muted', text: '你目前沒有可訂貨的品牌，請洽系統管理員。' })); return; }
 
     const pmOf = (b) => ((I.brandPm && I.brandPm[b]) || []).map((p) => p.name).join('、');
+    const curBt = btOf(draft.brand);
+    body.classList.toggle('bt', !!curBt);
+    if (curBt) X().applyBt(body, curBt);
     body.appendChild(el('div', { class: 'label', text: '1．選品牌（可以混著訂：切換品牌，已加的型號會保留，送出時自動依品牌分給各自的 PM）' }));
     const cs = cardStyle(), al = { left: 'flex-start', center: 'center', right: 'flex-end' }[cs.bpos];
     const bsel = el('div', { class: 'bsel', role: 'radiogroup', 'aria-label': '品牌' }, I.brands.map((b) => {
@@ -152,6 +157,7 @@
         el('span', { class: 'bsel-l' }, [brandMark(b, true)]),
         el('span', { class: 'small', text: '負責 PM：' + (pmOf(b) || '未指定') }),
         el('span', { class: 'small bsel-n', text: n ? '已加 ' + n + ' 項' : '' })]);
+      const tb = btOf(b); if (tb) { btn.classList.add('bt-b'); X().applyBt(btn, tb); }
       btn.style.minHeight = cs.bh + 'px'; btn.style.alignItems = cs.pmside === 'same' ? al : 'flex-start';
       btn.querySelector('.bsel-l').style.justifyContent = al;
       if (cs.pmside === 'same') btn.style.textAlign = cs.bpos === 'right' ? 'right' : cs.bpos === 'center' ? 'center' : 'left';
@@ -161,7 +167,7 @@
     body.appendChild(bsel);
     body.appendChild(el('div', { class: 'label', text: '2．加入 ' + draft.brand + ' 的型號' }));
     const q = el('input', { type: 'search', class: 'sv-q', placeholder: '搜尋 ' + draft.brand + ' 型號或品名', maxlength: '60', 'aria-label': '搜尋型號', autocomplete: 'off', autocapitalize: 'off', enterkeyhint: 'search' });
-    const res = el('div', { class: 'rows' });
+    const res = el('div', { class: 'rows res' });
     body.appendChild(q); body.appendChild(res);
     const cat = I.models.filter((m) => m.brand === draft.brand);
     // 依類別瀏覽：大類（｜前面）做成按鈕，點了列出那類全部型號（依小類分組）
@@ -204,8 +210,10 @@
 
     const list = el('div', { class: 'rows' });
     body.appendChild(list);
+    const sumTxt = el('span', { class: 'sendbar-t' });
     function drawItems() {
       list.textContent = '';
+      sumTxt.textContent = draft.items.length ? '已選 ' + draft.items.length + ' 個型號・共 ' + draft.items.reduce((t, x) => t + (x.qty || 0), 0) + ' 件' : '還沒有加入型號';
       if (!draft.items.length) { list.appendChild(el('p', { class: 'muted small', text: '還沒有加入型號' })); return; }
       const bs = draft.items.map((x) => x.brand).filter((b, i, a) => a.indexOf(b) === i);
       if (bs.length > 1) list.appendChild(el('p', { class: 'small', text: '這次會拆成 ' + bs.length + ' 張單：' + bs.map((b) => b + '（通知 ' + (pmOf(b) || '未指定 PM') + '）').join('、') }));
@@ -214,7 +222,7 @@
         const i = draft.items.indexOf(it);
         if (it.brand !== lastB) { lastB = it.brand; list.appendChild(el('div', { class: 'label', text: it.brand + '　→ ' + (pmOf(it.brand) || '未指定 PM') })); }
         const qty = el('input', { type: 'number', min: '1', max: '9999', inputmode: 'numeric', value: String(it.qty), class: 'qty', 'aria-label': it.model + ' 數量' });
-        qty.addEventListener('input', () => { it.qty = Math.max(0, Math.floor(Number(qty.value)) || 0); });
+        qty.addEventListener('input', () => { it.qty = Math.max(0, Math.floor(Number(qty.value)) || 0); sumTxt.textContent = '已選 ' + draft.items.length + ' 個型號・共 ' + draft.items.reduce((t, x) => t + (x.qty || 0), 0) + ' 件'; });
         list.appendChild(el('div', { class: 'item' }, [
           el('div', { class: 'item-m' }, [el('b', { text: it.model }), el('span', { class: 'muted small', text: it.custom ? '清單外型號' : it.name })]),
           el('button', { class: 'mini', 'aria-label': '減少', text: '−', onclick: () => { it.qty = Math.max(1, it.qty - 1); drawItems(); } }),
@@ -263,7 +271,8 @@
       } catch (e) { msg.textContent = e.message; send.disabled = false; send.textContent = '送出申請'; }
     });
     body.appendChild(msg);
-    body.appendChild(send);
+    // 送出列固定在畫面下方：一直看得到已選幾件，不用捲回去找按鈕
+    body.appendChild(el('div', { class: 'sendbar' }, [sumTxt, send]));
   }
 
   function confirmSwitch() {
@@ -314,8 +323,9 @@
       el('span', { class: 'stag ' + (o.status === '已取消' ? 'muted' : o.status === '已到貨' ? 'ok' : 'info'), text: o.status }),
       o.urgent ? el('span', { class: 'stag bad', text: '急件' }) : null
     ]);
-    if (cs.head !== 'none') hd.style.background = cs.head;
-    card = el('div', { class: 'ocard' + (o.late ? ' late' : '') + (o.urgent && o.status === '已登記' ? ' urg' : '') + (cb && cb.checked ? ' picked' : '') }, [
+    const ob = btOf(o.brand);
+    if (cs.head !== 'none' && !ob) hd.style.background = cs.head;
+    card = el('div', { class: 'ocard' + (ob ? ' bt' : '') + (o.late ? ' late' : '') + (o.urgent && o.status === '已登記' ? ' urg' : '') + (cb && cb.checked ? ' picked' : '') }, [
       hd,
       itemsView(o, cs),
       el('div', { class: 'small' + (o.late ? ' warn' : ' muted'), text: [
@@ -326,6 +336,7 @@
       timeline(o),
       act.length ? el('div', { class: 'cust-act' }, act) : null
     ]);
+    if (ob) X().applyBt(card, ob);
     return card;
   }
 
