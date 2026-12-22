@@ -1,11 +1,11 @@
-/* GD 業務總入口 前端 v1.9.1
+/* GD 業務總入口 前端 v1.10.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.9.1';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.10.0';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -134,7 +134,7 @@
   const LOAD_TITLE = {
     bootstrap: '載入首頁', 'stock.get': '讀取庫存表', 'stock.level': '讀取庫存水位', 'price.list': '讀取價格表', 'eol.list': '讀取停產清單',
     'orders.init': '讀取訂貨資料', 'orders.list': '讀取訂貨申請', 'orders.create': '送出訂貨申請', 'orders.update': '更新訂貨狀態',
-    'orders.export': '匯出 Excel', 'samples.list': '讀取樣品', 'samples.lend': '登記借出', 'samples.returnSid': '登記歸還', 'samples.import': '匯入樣品清單', 'samples.export': '匯出 Excel', 'samples.apply': '送出借用申請', 'admin.list': '讀取帳號與權限', 'admin.site': '讀取網站外觀', 'admin.siteSave': '儲存網站外觀',
+    'orders.export': '匯出 Excel', 'samples.list': '讀取樣品', 'recv.list': '讀取到貨單', 'recv.get': '讀取到貨單', 'recv.create': '建立到貨單', 'recv.finish': '完成入庫', 'recv.mail': '寄信中', 'recv.find': '查序號', 'samples.lend': '登記借出', 'samples.returnSid': '登記歸還', 'samples.import': '匯入樣品清單', 'samples.export': '匯出 Excel', 'samples.apply': '送出借用申請', 'admin.list': '讀取帳號與權限', 'admin.site': '讀取網站外觀', 'admin.siteSave': '儲存網站外觀',
     'stock.cfgSave': '儲存水位設定', 'stock.whSave': '儲存倉庫設定', 'stock.salesUpload': '上傳業績表'
   };
   const LOAD_STEPS = {
@@ -457,6 +457,10 @@
       else if (s.id === 'repair') body = repairBody();
       else if (s.id === 'worklog') body = worklogBody();
       else if (s.id === 'receivables') body = arBody();
+      else if (s.id === 'receiving') body = el('div', {}, [
+        el('p', { class: 'muted small', text: '公司進貨到了：從訂貨單或 Excel 建到貨單，點型號連續掃序號入庫；完成後訂貨單自動改成已到貨。可以匯出 Excel、寄信，也能查某個序號哪天入庫。' }),
+        el('a', { class: 'btn btn-primary', href: '#receiving', text: '開啟到貨入庫' })
+      ]);
       else if (s.id === 'stocklevel') body = el('div', {}, [
         el('p', { class: 'muted small', text: '用業績表的月均銷量 × 交期算安全水位，跟今天的庫存表比對，列出低於水位、接近水位的型號。平日傍晚會自動通知。' }),
         el('a', { class: 'btn btn-primary', href: '#stocklevel', text: '開啟庫存水位' })
@@ -1043,7 +1047,7 @@
     lastHash = location.hash;
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
-    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && (D.me.role === '管理者' || D.me.canApprove) ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : '';
+    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && (D.me.role === '管理者' || D.me.canApprove) ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : h[0] === 'receiving' && has('receiving') ? 'receiving' : '';
     $('home').hidden = !!view;
     $('view-samples').hidden = view !== 'samples';
     $('view-orders').hidden = view !== 'orders';
@@ -1053,6 +1057,9 @@
     $('view-admin').hidden = view !== 'admin';
     $('view-worklog').hidden = view !== 'worklog';
     $('view-receivables').hidden = view !== 'receivables';
+    $('view-receiving').hidden = view !== 'receiving';
+    if (view !== 'receiving' && window.GDRecv) window.GDRecv.close();
+    if (view === 'receiving') window.GDRecv.open($('view-receiving'), h[1]);
     if (view !== 'worklog' && window.GDWorklog) window.GDWorklog.close();
     if (view === 'worklog') window.GDWorklog.open($('view-worklog'));
     if (view !== 'receivables' && window.GDAR) window.GDAR.close();

@@ -1,0 +1,501 @@
+/* GD 業務總入口 — 到貨入庫 v1.10.0
+ * 到貨單清單 → 建到貨單（從訂貨單／匯入 Excel／手動）→ 點型號連續掃序號 → 完成入庫；可以匯出 Excel、寄信、查序號。
+ * 掃序號不擋畫面：掃到就先顯示（灰色），背景一批一批送到後端，確認後變黑色；重複的變紅色。
+ */
+(function () {
+  'use strict';
+  const X = () => window.GDX;
+  const S = () => window.GDScan;
+  let box = null, L = null, B = null, cur = '', q = '';
+  const queue = [];       // 還沒送出的序號 { serial, model }
+  let flushT = 0, sending = false;
+  const pend = {};        // serial key → 'wait' | 'dup:原因'
+
+  const DEF = { on: true, dark: '#000000', nav: '#000000', accent: '#B2FF33', gray: '#F2F2F2', square: true };
+  function btFor(brand) {
+    const bt = ((X().site() || {}).card || {}).bt || {};
+    const t = bt[brand] && bt[brand].on ? bt[brand] : (bt.Shure || {});
+    return Object.assign({}, DEF, t);
+  }
+  const key = (s) => String(s || '').trim().toUpperCase().replace(/\s+/g, '');
+  const STAG = { '進行中': 'info', '部分入庫': 'warn', '已完成': 'ok', '作廢': 'muted' };
+
+  /* ---------- 清單 ---------- */
+
+  async function openList() {
+    B = null; cur = '';
+    try { L = await X().api('recv.list'); } catch (e) { paint([header(), X().el('p', { class: 'warn', text: '載入失敗：' + e.message })]); return; }
+    renderList();
+  }
+  function paint(kids) {
+    box.textContent = '';
+    box.classList.add('bt', 'sv-bt', 'rv');
+    X().applyBt(box, btFor(B ? B.brand : 'Shure'));
+    kids.forEach((k) => { if (k) box.appendChild(k); });
+  }
+  function header(back) {
+    const el = X().el;
+    return el('div', { class: 'sv-head' }, [
+      el('button', { class: 'btn btn-outline', text: back ? '← 到貨單' : '← 首頁', onclick: () => { location.hash = back ? '#receiving' : ''; } }),
+      el('h1', { text: back ? '到貨單 ' + back : '到貨入庫' }),
+      el('button', { class: 'btn btn-ghost', text: '重新整理', onclick: () => (back ? openBatch(back) : openList()) })
+    ]);
+  }
+
+  function renderList() {
+    const el = X().el;
+    const open = L.batches.filter((b) => b.status === '進行中' || b.status === '部分入庫');
+    const find = el('input', { type: 'search', class: 'sv-q', placeholder: '查序號：哪天、哪張到貨單入庫的', 'aria-label': '查序號', enterkeyhint: 'search' });
+    const findOut = el('div', { 'aria-live': 'polite' });
+    const doFind = async () => {
+      const v = S().cleanCode(find.value); if (!v) return;
+      findOut.textContent = '';
+      try {
+        const r = await X().api('recv.find', { serial: v });
+        if (!r.length) findOut.appendChild(el('p', { class: 'sv-hit miss', text: '找不到序號 ' + v + '（沒有在到貨入庫掃過）' }));
+        r.forEach((x) => findOut.appendChild(el('div', { class: 'sv-hit ok' }, [el('b', { text: x.serial + '・' + x.model }),
+          el('span', { class: 'small', text: x.at + ' 由 ' + x.by + ' 入庫｜' + x.brand + '｜' + (x.orders ? '訂貨單 ' + x.orders : '') }),
+          el('a', { class: 'copy', href: '#receiving/' + x.id, text: '到貨單 ' + x.id })])));
+      } catch (e) { findOut.appendChild(el('p', { class: 'warn small', text: e.message })); }
+    };
+    find.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doFind(); } });
+    const listBox = el('div', { class: 'rv-list' });
+    const draw = () => {
+      listBox.textContent = '';
+      const k = key(q);
+      const rows = L.batches.filter((b) => !k || key([b.id, b.brand, b.name, b.note, b.orders.join(' ')].join(' ')).indexOf(k) >= 0);
+      if (!rows.length) listBox.appendChild(el('p', { class: 'muted small', text: L.batches.length ? '找不到符合的到貨單' : '還沒有到貨單，按「＋ 新到貨單」開始。' }));
+      rows.forEach((b) => {
+        const pct = b.qty ? Math.min(100, Math.round(b.got / b.qty * 100)) : 0;
+        const bar = el('span', { class: 'sl-bar-in ' + (b.got >= b.qty && b.qty ? 'ok' : '') }); bar.style.width = pct + '%';
+        const c = el('a', { class: 'rv-card', href: '#receiving/' + b.id }, [
+          el('div', { class: 'rv-card-hd' }, [el('b', { text: b.id }), el('span', { class: 'btext', text: b.brand || '—' }), el('span', { class: 'stag ' + (STAG[b.status] || ''), text: b.status })]),
+          el('div', { class: 'rv-card-bd' }, [
+            el('div', { class: 'rv-prog' }, [el('b', { text: b.got + ' / ' + b.qty }), el('span', { class: 'muted small', text: '台・' + b.lines + ' 個型號' })]),
+            el('div', { class: 'sl-bar' }, [bar]),
+            el('div', { class: 'muted small', text: [b.at + ' ' + b.name, b.src, b.orders.length ? '訂貨單 ' + b.orders.join('、') : '', b.note].filter(Boolean).join('｜') })
+          ])
+        ]);
+        X().applyBt(c, btFor(b.brand));
+        listBox.appendChild(c);
+      });
+    };
+    const qi = el('input', { type: 'search', class: 'sv-q', placeholder: '搜尋到貨單號、品牌、訂貨單號', value: q, 'aria-label': '搜尋到貨單' });
+    let t; qi.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { q = qi.value; draw(); }, 150); });
+    paint([header(),
+      el('div', { class: 'sv-stats' }, [stat(open.length, '進行中'), stat(L.orders.filter((o) => !o.recv).length, '已下訂待到貨'), stat(L.batches.filter((b) => b.status === '已完成').length, '已完成')]),
+      el('div', { class: 'panel sv-body' }, [
+        L.canEdit ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-primary', text: '＋ 新到貨單', onclick: newForm })]) : null,
+        el('div', { class: 'sv-qrow' }, [find, el('button', { class: 'btn btn-outline', text: '查', onclick: doFind })]), findOut,
+        el('div', { class: 'label', text: '到貨單' }), qi, listBox
+      ])]);
+    draw();
+  }
+  function stat(n, label) { return X().el('div', { class: 'sv-stat' }, [X().el('b', { text: String(n) }), X().el('span', { text: label })]); }
+
+  /* ---------- 新到貨單：從訂貨單／匯入 Excel／手動 ---------- */
+
+  function newForm() {
+    const el = X().el;
+    let mode = L.orders.length ? 'order' : 'excel';
+    const brand = el('input', { maxlength: '30', value: 'Shure', list: 'rv-brands', 'aria-label': '品牌' });
+    const brands = el('datalist', { id: 'rv-brands' }, [...new Set(['Shure'].concat(L.orders.map((o) => o.brand)))].map((b) => el('option', { value: b })));
+    const note = el('input', { maxlength: '300', placeholder: '例如：第 2 批、海運、櫃號…' });
+    const area = el('div');
+    const msg = el('p', { class: 'warn small', role: 'alert' });
+    const go = el('button', { class: 'btn btn-primary', text: '建立到貨單' });
+    let lines = [], orders = [], src = '手動';
+    const seg = el('div', { class: 'seg' });
+    const tabs = [['order', '從訂貨單'], ['excel', '匯入 Excel'], ['manual', '手動']];
+    function drawSeg() {
+      seg.textContent = '';
+      tabs.forEach((t) => seg.appendChild(el('button', { type: 'button', class: mode === t[0] ? 'on' : '', 'aria-pressed': String(mode === t[0]), text: t[1], onclick: () => { mode = t[0]; lines = []; orders = []; drawSeg(); drawArea(); } })));
+    }
+    function drawArea() {
+      area.textContent = ''; msg.textContent = '';
+      if (mode === 'order') orderPick(); else if (mode === 'excel') excelPick(); else manualPick();
+    }
+    // 從訂貨單：勾已下訂的訂貨單（可以多張合成一張到貨單；同型號會合併）
+    function orderPick() {
+      src = '訂貨單';
+      if (!L.orders.length) { area.appendChild(el('p', { class: 'muted small', text: '目前沒有「已下訂」的訂貨單（或你不是那個品牌的 PM）。' })); return; }
+      area.appendChild(el('p', { class: 'muted small', text: '勾這次到貨的訂貨單，數量用 PM 填的「下訂數量」（沒填就用申請數量），建好後還可以改。' }));
+      const sel = {};
+      L.orders.forEach((o) => {
+        const cb = el('input', { type: 'checkbox', 'aria-label': '選 ' + o.id });
+        cb.addEventListener('change', () => { sel[o.id] = cb.checked; sum(); if (cb.checked && o.brand) brand.value = o.brand; });
+        area.appendChild(el('label', { class: 'rv-ord' + (o.recv ? ' used' : '') }, [cb, el('div', {}, [
+          el('b', { text: o.id + '　' + o.brand }), el('span', { class: 'small', text: '　' + o.name + (o.cust ? '｜' + o.cust : '') + (o.eta ? '｜預計到台 ' + o.eta : '') }),
+          o.recv ? el('span', { class: 'stag warn', text: '已在到貨單 ' + o.recv }) : null,
+          el('div', { class: 'muted small', text: o.items.map((i) => i.model + ' ×' + i.qty).join('、') })])]));
+      });
+      const s = el('p', { class: 'small' }); area.appendChild(s);
+      function sum() {
+        orders = L.orders.filter((o) => sel[o.id]);
+        const m = {};
+        orders.forEach((o) => o.items.forEach((i) => { const k = key(i.model); m[k] = m[k] || { model: i.model, name: i.name, qty: 0 }; m[k].qty += i.qty; }));
+        lines = Object.keys(m).map((k) => m[k]);
+        s.textContent = orders.length ? '共 ' + orders.length + ' 張訂貨單、' + lines.length + ' 個型號、' + lines.reduce((t, x) => t + x.qty, 0) + ' 台' : '';
+      }
+    }
+    // 匯入 Excel：型號、品名、數量（廠商出貨明細、你的訂貨單都可以）
+    function excelPick() {
+      src = '匯入';
+      const file = el('input', { type: 'file', accept: '.xlsx,.xls,.csv', 'aria-label': '選 Excel' });
+      const pv = el('div');
+      area.appendChild(el('p', { class: 'muted small', text: '要有「型號」和「數量」兩欄（品名選填）；表頭不在第一列也找得到。不用序號的（線材、配件）可以有一欄「不用序號」填 Y。' }));
+      area.appendChild(file); area.appendChild(pv);
+      file.addEventListener('change', async () => {
+        pv.textContent = ''; const f = file.files[0]; if (!f) return;
+        try {
+          await S().loadScript('lib/xlsx.full.min.js');
+          const wb = window.XLSX.read(await f.arrayBuffer(), { type: 'array' });
+          const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+          const F = { model: /型號|model|品號|料號|part/i, name: /品名|名稱|說明|description/i, qty: /數量|qty|quantity|到貨|出貨/i, noSn: /不用序號|無序號|no.?s\/?n/i };
+          let hr = -1;
+          for (let i = 0; i < Math.min(10, rows.length) && hr < 0; i++) if (rows[i].some((c) => F.model.test(String(c))) && rows[i].some((c) => F.qty.test(String(c)) && !F.noSn.test(String(c)))) hr = i;
+          if (hr < 0) { pv.appendChild(el('p', { class: 'warn small', text: '找不到「型號」和「數量」的表頭，請確認 Excel 第一個工作表。' })); return; }
+          const head = rows[hr].map((c) => String(c).trim());
+          const col = (re, not) => head.findIndex((h, i) => re.test(h) && i !== not);
+          // 型號優先找「型號／Model」，找不到才用品號、料號
+          let cm = head.findIndex((h) => /型號|model/i.test(h)); if (cm < 0) cm = col(F.model);
+          const cn = col(F.name, cm), cs = col(F.noSn), cq = head.findIndex((h, i) => F.qty.test(h) && i !== cs);
+          lines = rows.slice(hr + 1).map((r) => ({ model: String(r[cm] || '').trim(), name: cn >= 0 ? String(r[cn] || '').trim() : '',
+            qty: Math.round(Number(String(r[cq] || '').replace(/,/g, '')) || 0), noSn: cs >= 0 && /^(y|yes|是|v|1|✓)$/i.test(String(r[cs]).trim()) })).filter((x) => x.model && x.qty > 0);
+          pv.appendChild(el('p', { class: 'small', text: '讀到 ' + lines.length + ' 個型號、' + lines.reduce((t, x) => t + x.qty, 0) + ' 台（欄位：' + [head[cm], cn >= 0 ? head[cn] : '', head[cq]].filter(Boolean).join('、') + '）' }));
+          pv.appendChild(el('table', { class: 'oitems' }, [el('thead', {}, [el('tr', {}, ['型號', '品名', '數量', '序號'].map((h) => el('th', { text: h })))]),
+            el('tbody', {}, lines.slice(0, 10).map((x) => el('tr', {}, [x.model, x.name, String(x.qty), x.noSn ? '不用' : '要掃'].map((v) => el('td', { text: v })))))]));
+          if (lines.length > 10) pv.appendChild(el('p', { class: 'muted small', text: '…只顯示前 10 個' }));
+        } catch (e) { pv.appendChild(el('p', { class: 'warn small', text: '讀不了這個檔案：' + e.message })); }
+      });
+    }
+    // 手動：一行一個型號
+    function manualPick() {
+      src = '手動';
+      const tb = el('div', { class: 'rv-man' });
+      area.appendChild(tb);
+      const add = () => {
+        const r = { model: el('input', { placeholder: '型號', maxlength: '60', 'aria-label': '型號' }), name: el('input', { placeholder: '品名（選填）', maxlength: '120', 'aria-label': '品名' }),
+          qty: el('input', { type: 'number', min: '1', value: '1', 'aria-label': '數量' }), noSn: el('input', { type: 'checkbox', 'aria-label': '不用序號' }) };
+        tb.appendChild(el('div', { class: 'rv-man-row' }, [r.model, r.name, r.qty, el('label', { class: 'ck small' }, [r.noSn, '不用序號'])]));
+        rowsM.push(r);
+        r.model.focus();
+      };
+      const rowsM = [];
+      area.appendChild(el('button', { type: 'button', class: 'btn btn-outline', text: '＋ 再加一個型號', onclick: add }));
+      add();
+      lines = null;
+      go.onclickPrep = () => { lines = rowsM.map((r) => ({ model: r.model.value.trim(), name: r.name.value.trim(), qty: Math.round(Number(r.qty.value) || 0), noSn: r.noSn.checked })).filter((x) => x.model); };
+    }
+    go.addEventListener('click', async () => {
+      msg.textContent = '';
+      if (mode === 'manual' && go.onclickPrep) go.onclickPrep();
+      if (!lines || !lines.length) { msg.textContent = mode === 'order' ? '請勾至少一張訂貨單' : '還沒有型號'; return; }
+      go.disabled = true;
+      try {
+        const r = await X().api('recv.create', { brand: brand.value.trim(), note: note.value, lines: lines, orders: orders.map((o) => o.id), src: src });
+        closeModal(); X().toast('已建立 ' + r.id); location.hash = '#receiving/' + r.id;
+      } catch (e) { msg.textContent = e.message; go.disabled = false; }
+    });
+    modal('新到貨單', [seg, area, field('品牌', brand), brands, field('備註', note), msg,
+      el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])]);
+    drawSeg(); drawArea();
+  }
+
+  /* ---------- 到貨單：點型號 → 連續掃序號 ---------- */
+
+  async function openBatch(id) {
+    try { B = await X().api('recv.get', { id: id }); } catch (e) { paint([header(id), X().el('p', { class: 'warn', text: '載入失敗：' + e.message })]); return; }
+    if (!cur || !B.lines.some((l) => l.model === cur)) { const n = B.lines.find((l) => !l.noSn && l.got < l.qty) || B.lines[0]; cur = n ? n.model : ''; }
+    renderBatch();
+  }
+  const editable = () => B && (B.status === '進行中' || B.status === '部分入庫') && (!L || L.canEdit !== false);
+
+  function renderBatch() {
+    const el = X().el;
+    const ed = editable();
+    const head = el('div', { class: 'ocard bt rv-head' }, [
+      el('div', { class: 'ocard-hd' }, [el('b', { text: B.id }), el('span', { class: 'btext', text: B.brand || '' }), el('span', { class: 'stag ' + (STAG[B.status] || ''), text: B.status })]),
+      el('div', { class: 'rv-head-bd' }, [
+        el('div', { class: 'rv-prog big' }, [el('b', { id: 'rv-tot', text: B.got + ' / ' + B.qty }), el('span', { class: 'muted small', text: '台已入庫' })]),
+        el('div', { class: 'muted small', text: [B.at + ' ' + B.name + ' 建立', B.src, B.orders.length ? '訂貨單 ' + B.orders.join('、') : '', B.done ? B.done + ' ' + B.doneBy + ' 完成' : '', B.note].filter(Boolean).join('｜') })
+      ])
+    ]);
+    X().applyBt(head, btFor(B.brand));
+    const linesBox = el('div', { class: 'rv-lines' });
+    B.lines.forEach((l) => {
+      const pct = l.qty ? Math.min(100, Math.round(l.got / l.qty * 100)) : (l.got ? 100 : 0);
+      const bar = el('span', { class: 'sl-bar-in ' + (l.got >= l.qty && l.qty ? 'ok' : '') }); bar.style.width = pct + '%';
+      linesBox.appendChild(el('button', { type: 'button', class: 'rv-line' + (l.model === cur ? ' on' : '') + (l.got >= l.qty && l.qty ? ' full' : ''), 'aria-pressed': String(l.model === cur),
+        onclick: () => { cur = l.model; renderBatch(); } }, [
+        el('span', { class: 'rv-line-m' }, [el('b', { text: l.model }), el('span', { class: 'muted small', text: (l.name || '') + (l.noSn ? '　（不用序號）' : '') })]),
+        el('span', { class: 'sl-bar rv-line-bar' }, [bar]),
+        el('span', { class: 'rv-line-n' + (l.got > l.qty ? ' over' : ''), text: l.got + ' / ' + l.qty })
+      ]));
+    });
+    const kids = [header(B.id), head, el('div', { class: 'panel sv-body' }, [
+      el('div', { class: 'label', text: '型號（點一個開始掃）' }), linesBox,
+      ed ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline btn-sm', text: '＋ 加型號', onclick: () => lineForm(null) })]) : null,
+      scanPanel()
+    ])];
+    kids.push(el('div', { class: 'sendbar rv-bar' }, [
+      el('span', { class: 'sendbar-t', text: '已入庫 ' + B.got + ' / ' + B.qty + ' 台' }),
+      el('button', { class: 'btn btn-ghost', text: '匯出 Excel', onclick: () => exportXlsx(false) }),
+      el('button', { class: 'btn btn-ghost', text: '寄信', onclick: mailForm }),
+      ed ? el('button', { class: 'btn btn-primary big', text: '完成入庫', onclick: finishForm }) : null
+    ]));
+    if (ed) kids.push(el('div', { class: 'rv-more' }, [el('button', { class: 'copy', text: '作廢這張到貨單', onclick: voidForm })]));
+    paint(kids);
+    const inp = box.querySelector('.rv-scan'); if (inp) inp.focus();
+  }
+
+  function scanPanel() {
+    const el = X().el;
+    const l = B.lines.find((x) => x.model === cur);
+    if (!l) return el('p', { class: 'muted small', text: '這張到貨單還沒有型號。' });
+    const ed = editable();
+    const wrap = el('div', { class: 'rv-scanbox' });
+    wrap.appendChild(el('div', { class: 'rv-scan-hd' }, [el('b', { text: l.model }), el('span', { class: 'small', text: '　應到 ' + l.qty + '　已到 ' + l.got }),
+      ed ? el('button', { class: 'copy', text: '改數量／品名', onclick: () => lineForm(l) }) : null]));
+    if (l.noSn) {
+      // 不用序號：直接填實到數量
+      const n = el('input', { type: 'number', min: '0', value: String(l.got), 'aria-label': '實到數量', disabled: !ed });
+      const save = el('button', { class: 'btn btn-primary', text: '儲存數量', disabled: !ed });
+      save.addEventListener('click', async () => { try { await X().api('recv.line', { id: B.id, model: l.model, got: n.value }); X().toast('已儲存'); openBatch(B.id); } catch (e) { X().toast(e.message); } });
+      wrap.appendChild(el('div', { class: 'sv-qrow' }, [n, el('button', { class: 'btn btn-outline', text: '＝ 應到 ' + l.qty, onclick: () => { n.value = String(l.qty); } }), save]));
+      return wrap;
+    }
+    const msg = el('div', { class: 'rv-msg', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    const chips = el('div', { class: 'rv-chips' });
+    const drawChips = () => {
+      chips.textContent = '';
+      const mine = queue.filter((x) => x.model === l.model).map((x) => x.serial);
+      l.serials.concat(mine.filter((s) => l.serials.indexOf(s) < 0)).slice().reverse().forEach((sn) => {
+        const p = pend[key(sn)];
+        chips.appendChild(el('span', { class: 'rv-chip' + (p === 'wait' ? ' wait' : '') }, [sn,
+          ed && p !== 'wait' ? el('button', { type: 'button', text: '✕', 'aria-label': '刪除 ' + sn, onclick: () => unscan(sn) }) : null]));
+      });
+      Object.keys(pend).filter((k) => /^dup:/.test(pend[k]) && pend[k].indexOf('|' + l.model + '|') >= 0).forEach((k) =>
+        chips.appendChild(el('span', { class: 'rv-chip dup', text: pend[k].split('|')[2] + '：' + pend[k].split('|')[3] })));
+    };
+    const report = (ok, text) => { msg.className = 'rv-msg ' + (ok ? 'ok' : 'bad'); msg.textContent = text; };
+    const onCode = (raw) => {
+      const sn = S().cleanCode(raw);
+      if (!sn) return { ok: false, text: '' };
+      if (!ed) return { ok: false, text: '這張到貨單已經「' + B.status + '」，不能再掃' };
+      const k = key(sn);
+      const inB = B.lines.find((x) => x.serials.some((s) => key(s) === k)) || (queue.some((x) => key(x.serial) === k) ? l : null);
+      if (inB) { S().beep(false); const t = '序號 ' + sn + ' 已經掃過了（' + inB.model + '）'; report(false, t); return { ok: false, text: t }; }
+      queue.push({ serial: sn, model: l.model }); pend[k] = 'wait';
+      const n = l.serials.length + queue.filter((x) => x.model === l.model).length;
+      S().beep(true);
+      const t = '＋ ' + l.model + '：' + sn + '（' + n + ' / ' + l.qty + '）' + (n === l.qty ? '　這個型號到齊了' : n > l.qty ? '　超過應到數量' : '');
+      report(n <= l.qty, t);
+      drawChips(); flushSoon();
+      return { ok: true, text: t };
+    };
+    if (ed) {
+      const inp = el('input', { type: 'search', class: 'sv-q sv-scan rv-scan', placeholder: '掃描槍掃序號（掃完自動下一台），或輸入後按 Enter', 'aria-label': '掃序號 ' + l.model, autocomplete: 'off', autocapitalize: 'off', enterkeyhint: 'go' });
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onCode(inp.value); inp.value = ''; } });
+      const paste = el('button', { class: 'btn btn-outline', text: '貼上多筆', onclick: () => pasteForm(l, onCode) });
+      wrap.appendChild(el('div', { class: 'sv-qrow' }, [inp, el('button', { class: 'btn btn-outline sv-cam', text: '📷', 'aria-label': '用鏡頭掃', onclick: () => S().openCamera(onCode, true) }), paste]));
+    }
+    wrap.appendChild(msg);
+    wrap.appendChild(chips);
+    drawChips();
+    wrap._draw = drawChips;
+    return wrap;
+  }
+
+  /** 送出排隊中的序號（0.6 秒內掃到的一起送；送的時候不擋畫面） */
+  function flushSoon() { clearTimeout(flushT); flushT = setTimeout(flush, 600); }
+  async function flush() {
+    if (sending || !queue.length || !B) return;
+    sending = true;
+    const model = queue[0].model;
+    const batch = queue.filter((x) => x.model === model).slice(0, 100);
+    try {
+      const r = await X().api('recv.scan', { id: B.id, model: model, serials: batch.map((x) => x.serial) }, { silent: true });
+      const l = B.lines.find((x) => x.model === model);
+      batch.forEach((x) => { const i = queue.indexOf(x); if (i >= 0) queue.splice(i, 1); delete pend[key(x.serial)]; });
+      r.added.forEach((s) => { if (l && l.serials.indexOf(s) < 0) l.serials.push(s); });
+      (r.dup || []).forEach((d) => { pend['dup' + key(d.serial)] = 'dup:|' + model + '|' + d.serial + '|已在 ' + d.id + '（' + d.model + '）'; });
+      if (l) l.got = r.got;
+      B.got = B.lines.reduce((t, x) => t + x.got, 0);
+      if (r.dup && r.dup.length) { S().beep(false); X().toast(r.dup.length + ' 個序號已經入庫過，沒有加入'); }
+    } catch (e) {
+      X().toast('序號沒有送出：' + e.message + '（會再試一次）');
+      sending = false; setTimeout(flush, 3000); return;
+    }
+    sending = false;
+    refreshProgress();
+    if (queue.length) flush();
+  }
+  function refreshProgress() {
+    if (!B || !box) return;
+    const t = box.querySelector('#rv-tot'); if (t) t.textContent = B.got + ' / ' + B.qty;
+    const st = box.querySelector('.rv-bar .sendbar-t'); if (st) st.textContent = '已入庫 ' + B.got + ' / ' + B.qty + ' 台';
+    box.querySelectorAll('.rv-line').forEach((b, i) => {
+      const l = B.lines[i]; if (!l) return;
+      const n = b.querySelector('.rv-line-n'); if (n) { n.textContent = l.got + ' / ' + l.qty; n.classList.toggle('over', l.got > l.qty); }
+      const bar = b.querySelector('.sl-bar-in'); if (bar) { bar.style.width = (l.qty ? Math.min(100, Math.round(l.got / l.qty * 100)) : 0) + '%'; bar.classList.toggle('ok', l.got >= l.qty && l.qty > 0); }
+      b.classList.toggle('full', l.got >= l.qty && l.qty > 0);
+    });
+    const sp = box.querySelector('.rv-scanbox'); if (sp && sp._draw) sp._draw();
+    const hd = box.querySelector('.rv-scan-hd .small'); const l = B.lines.find((x) => x.model === cur);
+    if (hd && l) hd.textContent = '　應到 ' + l.qty + '　已到 ' + l.got;
+  }
+  async function unscan(sn) {
+    if (!confirm('刪除序號 ' + sn + '？')) return;
+    try {
+      await X().api('recv.unscan', { id: B.id, serial: sn }, { silent: true });
+      B.lines.forEach((l) => { const i = l.serials.indexOf(sn); if (i >= 0) { l.serials.splice(i, 1); l.got = l.serials.length; } });
+      B.got = B.lines.reduce((t, x) => t + x.got, 0); refreshProgress(); X().toast('已刪除 ' + sn);
+    } catch (e) { X().toast(e.message); }
+  }
+
+  function pasteForm(l, onCode) {
+    const el = X().el;
+    const ta = el('textarea', { rows: '8', placeholder: '一行一個序號（可以從 Excel 整欄複製貼上）', 'aria-label': '序號' });
+    const go = el('button', { class: 'btn btn-primary', text: '加入' });
+    go.addEventListener('click', () => {
+      const list = ta.value.split(/[\r\n,，;；\t]+/).map((x) => x.trim()).filter(Boolean);
+      let ok = 0; list.forEach((x) => { const r = onCode(x); if (r && r.ok) ok++; });
+      closeModal(); X().toast('加入 ' + ok + ' 個' + (list.length - ok ? '，' + (list.length - ok) + ' 個重複略過' : ''));
+    });
+    modal('貼上多筆序號：' + l.model, [field('序號', ta), el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])]);
+  }
+
+  function lineForm(l) {
+    const el = X().el;
+    const f = { model: el('input', { maxlength: '60', value: l ? l.model : '', disabled: !!l }), name: el('input', { maxlength: '120', value: l ? l.name : '' }),
+      qty: el('input', { type: 'number', min: '0', value: String(l ? l.qty : 1) }), noSn: el('input', { type: 'checkbox' }) };
+    f.noSn.checked = !!(l && l.noSn);
+    if (l && l.serials.length) f.noSn.disabled = true;
+    const msg = el('p', { class: 'warn small', role: 'alert' });
+    const go = el('button', { class: 'btn btn-primary', text: '儲存' });
+    go.addEventListener('click', async () => {
+      if (!f.model.value.trim()) { msg.textContent = '請填型號'; return; }
+      try { await X().api('recv.line', { id: B.id, model: f.model.value.trim(), name: f.name.value, qty: f.qty.value, noSn: f.noSn.checked }); closeModal(); cur = f.model.value.trim(); openBatch(B.id); }
+      catch (e) { msg.textContent = e.message; }
+    });
+    const del = l ? el('button', { class: 'btn btn-ghost', text: '刪除這個型號', onclick: async () => {
+      if (!confirm('刪除 ' + l.model + '？')) return;
+      try { await X().api('recv.line', { id: B.id, model: l.model, del: true }); closeModal(); cur = ''; openBatch(B.id); } catch (e) { msg.textContent = e.message; }
+    } }) : null;
+    modal(l ? '修改 ' + l.model : '加型號', [field('型號', f.model), field('品名', f.name), field('應到數量', f.qty), el('label', { class: 'ck' }, [f.noSn, '不用序號（線材、配件，只記數量）']), msg,
+      el('div', { class: 'mact' }, [del, el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])]);
+  }
+
+  /* ---------- 完成入庫／作廢 ---------- */
+
+  async function finishForm() {
+    const el = X().el;
+    if (queue.length) { X().toast('還有 ' + queue.length + ' 個序號在送出，等一下再按'); flush(); return; }
+    const short = B.lines.filter((l) => l.got < l.qty), over = B.lines.filter((l) => l.got > l.qty);
+    const upd = el('input', { type: 'checkbox' }); upd.checked = !short.length;
+    const go = el('button', { class: 'btn btn-primary', text: short.length ? '先入庫已到的' : '完成入庫' });
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      try {
+        const r = await X().api('recv.finish', { id: B.id, updateOrders: B.orders.length ? upd.checked : false });
+        closeModal();
+        X().toast(r.status + (r.orderMsg ? '；' + r.orderMsg : ''));
+        openBatch(B.id);
+      } catch (e) { X().toast(e.message); go.disabled = false; }
+    });
+    modal('完成入庫 ' + B.id, [
+      el('p', { class: 'small', text: '實到 ' + B.got + ' / 應到 ' + B.qty + ' 台' }),
+      short.length ? el('div', { class: 'sv-hit miss' }, [el('b', { text: '短少' }), el('span', { class: 'small', text: short.map((l) => l.model + ' 少 ' + (l.qty - l.got)).join('、') })]) : el('div', { class: 'sv-hit ok' }, [el('b', { text: '全部到齊' })]),
+      over.length ? el('div', { class: 'sv-hit' }, [el('b', { text: '多到' }), el('span', { class: 'small', text: over.map((l) => l.model + ' 多 ' + (l.got - l.qty)).join('、') })]) : null,
+      short.length ? el('p', { class: 'muted small', text: '有短少會記成「部分入庫」，補到貨時打開這張單繼續掃，再按一次完成。' }) : null,
+      B.orders.length ? el('label', { class: 'ck' }, [upd, '把訂貨單 ' + B.orders.join('、') + ' 改成「已到貨」並通知申請人' + (short.length ? '（有短少，建議補齊再改）' : '')]) : null,
+      el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])
+    ]);
+  }
+  function voidForm() {
+    const el = X().el;
+    const why = el('input', { maxlength: '100', placeholder: '例如：建錯、重複' });
+    const go = el('button', { class: 'btn btn-primary', text: '作廢' });
+    go.addEventListener('click', async () => {
+      try { await X().api('recv.void', { id: B.id, reason: why.value }); closeModal(); X().toast('已作廢，掃過的序號可以重新掃到別張'); openBatch(B.id); } catch (e) { X().toast(e.message); }
+    });
+    modal('作廢 ' + B.id, [el('p', { class: 'small', text: '已掃的 ' + B.got + ' 個序號會一起刪掉。' }), field('原因', why),
+      el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])]);
+  }
+
+  /* ---------- 匯出 Excel／寄信 ---------- */
+
+  async function buildXlsx() {
+    await S().loadScript('lib/xlsx.full.min.js');
+    const XL = window.XLSX, wb = XL.utils.book_new();
+    const add = (name, aoa, widths) => { const ws = XL.utils.aoa_to_sheet(aoa); ws['!cols'] = widths.map((w) => ({ wch: w })); XL.utils.book_append_sheet(wb, ws, name); };
+    add('摘要', [['到貨單號', B.id], ['品牌', B.brand], ['狀態', B.status], ['建立', B.at + ' ' + B.name], ['來源', B.src], ['訂貨單', B.orders.join('、')],
+      ['完成', B.done ? B.done + ' ' + B.doneBy : ''], ['實到／應到', B.got + ' / ' + B.qty], ['備註', B.note]], [12, 40]);
+    add('到貨明細', [['型號', '品名', '應到', '實到', '差異', '序號']].concat(B.lines.map((l) => [l.model, l.name, l.qty, l.got, l.got - l.qty || '', l.noSn ? '不用序號' : l.serials.length])), [18, 26, 8, 8, 8, 10]);
+    add('序號清單', [['型號', '序號', '掃入時間', '掃入人']].concat(B.serials.length ? B.serials.map((s) => [s.model, s.serial, s.at, s.by]) :
+      B.lines.reduce((a, l) => a.concat(l.serials.map((s) => [l.model, s, '', ''])), [])), [18, 22, 18, 10]);
+    return { wb: wb, name: '到貨入庫_' + B.id + (B.brand ? '_' + B.brand.replace(/[^\w一-龥-]/g, '') : '') + '.xlsx' };
+  }
+  async function exportXlsx() {
+    try { await refreshSerials(); const r = await buildXlsx(); window.XLSX.writeFile(r.wb, r.name); }
+    catch (e) { X().toast('匯出失敗：' + e.message); }
+  }
+  async function refreshSerials() { if (queue.length) await flush(); const id = B.id; B = await X().api('recv.get', { id: id }, { silent: true }); }
+
+  function mailForm() {
+    const el = X().el;
+    let recent = [];
+    try { recent = JSON.parse(localStorage.getItem('gd_recv_mail') || '[]'); } catch (e) { recent = []; }
+    const to = el('input', { type: 'email', multiple: true, maxlength: '600', placeholder: '多個用逗號分開，例如 boss@greendich.com, wh@greendich.com', value: recent.slice(0, 3).join(', ') });
+    const chips = el('div', { class: 'chips' }, recent.map((m) => el('button', { type: 'button', class: 'chip', text: m, onclick: () => {
+      const list = to.value.split(/[,，;；\s]+/).filter(Boolean); if (list.indexOf(m) < 0) list.push(m); to.value = list.join(', '); } })));
+    const note = el('textarea', { rows: '3', maxlength: '500', placeholder: '想加的話（選填）' });
+    const msg = el('p', { class: 'warn small', role: 'alert' });
+    const go = el('button', { class: 'btn btn-primary', text: '寄出' });
+    go.addEventListener('click', async () => {
+      msg.textContent = '';
+      const list = to.value.split(/[,，;；\s]+/).map((x) => x.trim()).filter(Boolean);
+      if (!list.length) { msg.textContent = '請填收件人'; return; }
+      go.disabled = true; go.textContent = '寄送中…';
+      try {
+        await refreshSerials();
+        const r = await buildXlsx();
+        const b64 = window.XLSX.write(r.wb, { bookType: 'xlsx', type: 'base64' });
+        await X().api('recv.mail', { id: B.id, to: list, note: note.value, file: { name: r.name, b64: b64 } });
+        try { localStorage.setItem('gd_recv_mail', JSON.stringify(list.concat(recent.filter((m) => list.indexOf(m) < 0)).slice(0, 8))); } catch (e) { /* 存不了就算了 */ }
+        closeModal(); X().toast('已寄給 ' + list.join('、'));
+      } catch (e) { msg.textContent = e.message; go.disabled = false; go.textContent = '寄出'; }
+    });
+    modal('寄到貨單 ' + B.id, [field('收件人', to), recent.length ? el('div', {}, [el('span', { class: 'muted small', text: '最近寄過：' }), chips]) : null, field('內容', note),
+      el('p', { class: 'muted small', text: '附件是這張到貨單的 Excel（摘要、到貨明細、序號清單）。' }), msg,
+      el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])]);
+  }
+
+  /* ---------- 小工具 ---------- */
+
+  let fid = 0;
+  function field(label, input) {
+    const el = X().el;
+    input.id = input.id || 'rf-' + (++fid);
+    return el('div', { class: 'field' }, [el('label', { for: input.id, text: label }), input]);
+  }
+  function modal(title, kids) {
+    const el = X().el;
+    closeModal();
+    const m = el('div', { id: 'rv-modal', class: 'drawer-bg', onclick: (e) => { if (e.target.id === 'rv-modal') closeModal(); } }, [
+      el('div', { class: 'modal sv-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, [el('h2', { text: title })].concat(kids))
+    ]);
+    X().applyBt(m, btFor(B ? B.brand : 'Shure')); m.classList.add('bt');
+    document.body.appendChild(m);
+    const first = m.querySelector('input:not([disabled]),select,textarea'); if (first) first.focus();
+  }
+  function closeModal() { const m = document.getElementById('rv-modal'); if (m) m.remove(); }
+
+  window.addEventListener('beforeunload', (e) => { if (queue.length) { e.preventDefault(); e.returnValue = ''; } });
+
+  window.GDRecv = {
+    open(container, id) { box = container; if (id) openBatch(decodeURIComponent(id)); else { if (!L) openList(); else openList(); } },
+    close() { closeModal(); if (window.GDScan) window.GDScan.stop(); if (queue.length) flush(); }
+  };
+})();

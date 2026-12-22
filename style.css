@@ -676,3 +676,69 @@ table.oitems tr.diff td{color:#92400E;font-weight:600}
 .sv-cammsg.ok{background:var(--bt-accent);color:var(--bt-on-accent);font-weight:700}
 .sv-cammsg.bad{background:#FFF4F4;color:#B91C1C;font-weight:700}
 .sv-camact .btn{width:100%}
+/* ---------- 到貨入庫（版型跟品牌風格：Shure 黑＋螢光綠） ---------- */
+.rv-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-top:8px}
+.rv-card{display:block;border:1px solid #D9D9D9;border-radius:var(--bt-r);overflow:hidden;color:inherit;text-decoration:none;background:#fff}
+.rv-card:hover{border-color:var(--bt-dark)}
+.rv-card-hd{background:var(--bt-dark);color:var(--bt-on-dark);display:flex;align-items:center;gap:8px;padding:9px 12px}
+.rv-card-hd .btext{opacity:.75;font-size:13px}
+.rv-card-hd .stag{margin-left:auto}
+.rv-card-bd{padding:10px 12px;display:grid;gap:6px}
+.rv-prog{display:flex;align-items:baseline;gap:6px}
+.rv-prog b{font-size:20px}
+.rv-prog.big b{font-size:30px}
+.rv-card .sl-bar,.rv-line .sl-bar{margin:0}
+.rv-head{margin:0 0 12px}
+.rv-head .ocard-hd .stag{margin-left:auto}
+.rv-head-bd{padding:12px 14px;display:grid;gap:4px}
+.rv-lines{display:grid;gap:0;border:1px solid #D9D9D9;border-radius:var(--bt-r);overflow:hidden;margin:4px 0 8px}
+.rv-line{display:flex;align-items:center;gap:12px;padding:11px 14px;background:#fff;border:0;border-top:1px solid var(--bt-gray);text-align:left;font:inherit;color:inherit;cursor:pointer;width:100%}
+.rv-line:first-child{border-top:0}
+.rv-line.on{box-shadow:inset 6px 0 0 var(--bt-accent);background:#FAFFF0}
+.rv-line-m{flex:1;display:flex;flex-direction:column;min-width:0}
+.rv-line-m b{font-size:15px}
+.rv-line-bar{width:110px;flex:none}
+.rv-line-n{min-width:58px;text-align:right;font-weight:700}
+.rv-line-n.over{color:#B45309}
+.rv-line.full .rv-line-n{color:#15803D}
+.rv-scanbox{background:var(--bt-gray);border-radius:var(--bt-r);padding:12px;display:grid;gap:8px;margin-top:10px}
+.rv-scan-hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rv-scan-hd b{font-size:17px}
+.rv-scan-hd .copy{margin-left:auto}
+.rv-scanbox .sv-qrow{margin:0}
+.rv-scanbox .sv-qrow input[type=number]{flex:1;font-size:18px;padding:10px;border:2px solid var(--bt-dark);border-radius:var(--bt-r)}
+.rv-msg{font-size:15px;padding:8px 10px;border-radius:var(--bt-r);min-height:20px}
+.rv-msg:empty{display:none}
+.rv-msg.ok{background:var(--bt-accent);color:var(--bt-on-accent);font-weight:700}
+.rv-msg.bad{background:#FFF4F4;color:#B91C1C;font-weight:700}
+.rv-chips{display:flex;flex-wrap:wrap;gap:6px}
+.rv-chip{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #CCC;border-radius:var(--bt-r);padding:4px 8px;font-size:13px;font-family:ui-monospace,Menlo,monospace}
+.rv-chip.wait{color:#888;border-style:dashed}
+.rv-chip.dup{border-color:#B91C1C;color:#B91C1C;background:#FFF4F4;font-family:inherit}
+.rv-chip button{border:0;background:none;cursor:pointer;padding:0 2px;font-size:13px;color:#666}
+.rv-bar{position:sticky;bottom:0;z-index:5;margin-top:12px;background:var(--bt-dark);color:var(--bt-on-dark);border-radius:var(--bt-r);border:0}
+.rv-bar .btn-ghost{color:var(--bt-on-dark);border-color:rgba(255,255,255,.3)}
+.rv-bar .sendbar-t{flex:1}
+.rv-more{margin:12px 0 30px;text-align:right}
+.rv-ord{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--soft,#eee);cursor:pointer}
+.rv-ord input{width:20px;height:20px;margin-top:2px;flex:none}
+.rv-ord.used{opacity:.6}
+.rv-man{display:grid;gap:6px;margin:6px 0}
+.rv-man-row{display:grid;grid-template-columns:1.2fr 1.4fr 70px auto;gap:6px;align-items:center}
+.rv-man-row input{min-width:0;width:100%;box-sizing:border-box}
+.sv-modal .seg{margin:0 0 10px}
+@media (max-width:640px){
+  .rv-line-bar{width:60px}
+  .rv-man-row{grid-template-columns:1fr 1fr;}
+  .rv-bar{flex-wrap:wrap}
+  .rv-bar .sendbar-t{flex:1 0 100%}
+}
+@media (max-width:640px){
+  .rv .sv-qrow{flex-wrap:wrap}
+  .rv .sv-qrow > input{flex:1 1 100%;min-width:0}
+  .rv .sv-qrow > .btn{flex:1 1 auto}
+  .rv .sv-head h1{font-size:18px;word-break:break-all}
+  .rv .rv-scan-hd .copy{margin-left:0}
+  .rv{overflow-x:hidden}
+}
+@media (max-width:640px){.rv .rv-scanbox .sv-qrow > input[type=number],.rv .rv-scanbox .sv-qrow > input{flex:1 1 100%;width:100%}}
