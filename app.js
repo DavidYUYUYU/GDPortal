@@ -1,11 +1,11 @@
-/* GD 業務總入口 前端 v1.8.0
+/* GD 業務總入口 前端 v1.9.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.8.0';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.9.0';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -134,7 +134,7 @@
   const LOAD_TITLE = {
     bootstrap: '載入首頁', 'stock.get': '讀取庫存表', 'stock.level': '讀取庫存水位', 'price.list': '讀取價格表', 'eol.list': '讀取停產清單',
     'orders.init': '讀取訂貨資料', 'orders.list': '讀取訂貨申請', 'orders.create': '送出訂貨申請', 'orders.update': '更新訂貨狀態',
-    'orders.export': '匯出 Excel', 'samples.list': '讀取樣品', 'admin.list': '讀取帳號與權限', 'admin.site': '讀取網站外觀', 'admin.siteSave': '儲存網站外觀',
+    'orders.export': '匯出 Excel', 'samples.list': '讀取樣品', 'samples.lend': '登記借出', 'samples.returnSid': '登記歸還', 'samples.import': '匯入樣品清單', 'samples.export': '匯出 Excel', 'samples.apply': '送出借用申請', 'admin.list': '讀取帳號與權限', 'admin.site': '讀取網站外觀', 'admin.siteSave': '儲存網站外觀',
     'stock.cfgSave': '儲存水位設定', 'stock.whSave': '儲存倉庫設定', 'stock.salesUpload': '上傳業績表'
   };
   const LOAD_STEPS = {
