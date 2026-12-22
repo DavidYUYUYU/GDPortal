@@ -672,3 +672,7 @@ table.oitems tr.diff td{color:#92400E;font-weight:600}
   .sv-qrow{flex-wrap:nowrap}
 }
 .sv-bt .sv-body .sendbar{position:static;margin-top:10px}
+.sv-cammsg{font-size:15px;padding:8px 10px;border-radius:var(--bt-r);background:var(--bt-gray)}
+.sv-cammsg.ok{background:var(--bt-accent);color:var(--bt-on-accent);font-weight:700}
+.sv-cammsg.bad{background:#FFF4F4;color:#B91C1C;font-weight:700}
+.sv-camact .btn{width:100%}

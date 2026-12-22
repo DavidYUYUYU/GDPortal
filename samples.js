@@ -129,14 +129,18 @@
     let t;
     input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { query = input.value; draw(); }, 150); });
     // 掃描槍掃完會送 Enter：只有一台符合且在庫時自動勾選
-    const pickCode = (code) => {
+    const pickCode = (code, quiet) => {
       const hit = findCode(code);
-      if (hit && hit.status === '在庫') { picked[hit.id] = true; input.value = ''; query = ''; draw(); bar(); X().toast('已選 ' + hit.model); return true; }
-      if (hit) { X().toast(hit.model + ' 目前是「' + hit.status + '」'); return false; }
-      X().toast('找不到 ' + code); return false;
+      let r;
+      if (hit && hit.status === '在庫') { picked[hit.id] = true; input.value = ''; query = ''; draw(); bar(); r = { ok: true, text: '✓ 已選 ' + hit.model + '（' + code + '）' }; }
+      else if (hit) r = { ok: false, text: hit.model + '（' + code + '）目前是「' + hit.status + '」，不能申請' };
+      else r = { ok: false, text: '系統裡還沒有序號 ' + code + (S.isManager ? '' : '，請找樣品管理人登記'), add: S.isManager };
+      beep(r.ok);
+      if (!quiet) { if (r.add) { sampleForm(null, { serial: code }); } else X().toast(r.text); }
+      return r;
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && input.value.trim()) { if (findCode(input.value)) { e.preventDefault(); pickCode(input.value); } } });
-    cam.addEventListener('click', () => openCamera((code) => { pickCode(code); }));
+    cam.addEventListener('click', () => openCamera((code) => pickCode(code, true)));
     draw();
     bar();
   }
@@ -289,7 +293,7 @@
       if (!s) {
         last.appendChild(el('div', { class: 'sv-hit miss' }, [el('b', { text: '找不到 ' + code }),
           el('button', { class: 'copy primary', text: '＋ 新增這個序號', onclick: () => sampleForm(null, { serial: code }) })]));
-        beep(false); return;
+        beep(false); return { ok: false, text: '系統裡還沒有序號 ' + code, add: true };
       }
       const info = el('span', { class: 'muted small', text: [s.serial ? '序號 ' + s.serial : '', s.id, s.acc ? '配件：' + s.acc : ''].filter(Boolean).join('｜') });
       if (s.status === '在庫') {
@@ -306,14 +310,15 @@
       } else {
         last.appendChild(el('div', { class: 'sv-hit miss' }, [el('b', { text: s.model + ' 目前是「' + s.status + '」' }), info,
           el('button', { class: 'copy', text: '編輯樣品', onclick: () => sampleForm(s) })]));
-        beep(false); return;
+        beep(false); return { ok: false, text: s.model + ' 目前是「' + s.status + '」' };
       }
       beep(true);
       drawBaskets();
       const tabBtn = box.querySelector('.sv-nav .on .sv-n');
       if (tabBtn) tabBtn.textContent = String(basket.lend.length + basket.back.length);
+      return { ok: true, text: (s.status === '在庫' ? '＋ 借出：' : s.status === '借出中' ? '↩ 歸還：' : '') + s.model + '（' + code + '）　共 借出 ' + basket.lend.length + '／歸還 ' + basket.back.length };
     }
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onCode(input.value); input.value = ''; } });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onCode(cleanCode(input.value)); input.value = ''; } });
     cam.addEventListener('click', () => openCamera(onCode, true));
 
     function drawBaskets() {
@@ -411,56 +416,130 @@
     return loadScript.p[src];
   }
 
-  /** keep=true：連續掃（掃到一台繼續開著）；false：掃到就關 */
+  /** 條碼內容整理：去掉「S/N:」「SN」這類前綴和空白 */
+  function cleanCode(t) { return String(t || '').trim().replace(/^(s\/?n|serial(\s*no\.?)?)\s*[:：#]?\s*/i, '').trim(); }
+
+  /** ZXing 解一張畫面：只看中間橫條（綠框那一段），解析度高、比整張快又準 */
+  function zxDecoder() {
+    const Z = window.ZXing;
+    const hints = new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, ['CODE_128', 'CODE_39', 'CODE_93', 'EAN_13', 'EAN_8', 'UPC_A', 'UPC_E', 'ITF', 'CODABAR', 'QR_CODE', 'DATA_MATRIX']
+      .map((f) => Z.BarcodeFormat[f]).filter((f) => f !== undefined));
+    hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    const reader = new Z.MultiFormatReader(); reader.setHints(hints);
+    const cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
+    return (src, w, h) => {
+      // 中間 40% 高的橫條、左右各留 5%（條碼通常橫放在綠框裡）
+      const sx = Math.round(w * 0.05), sy = Math.round(h * 0.3), sw = Math.round(w * 0.9), sh = Math.round(h * 0.4);
+      const k = Math.min(1, 1600 / sw);
+      cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
+      g.drawImage(src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+      try {
+        const bmp = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)));
+        const r = reader.decode(bmp); reader.reset();
+        return r && r.getText ? r.getText() : '';
+      } catch (e) { try { reader.reset(); } catch (e2) { /* 沒關係 */ } return ''; }
+    };
+  }
+
+  /** 照片讀條碼：照片很大，先縮到寬 2000 以內，依序試中間橫條、上半、下半、整張 */
+  function photoDecode(img) {
+    const W = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, 2000 / Math.max(W, H));
+    const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const zx = zxDecoder();
+    const t = zx(c, c.width, c.height);
+    if (t) return t;
+    const Z = window.ZXing;
+    const hints = new Map(); hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    const reader = new Z.MultiFormatReader(); reader.setHints(hints);
+    const parts = [[0, 0, 1, 0.55], [0, 0.45, 1, 0.55], [0, 0, 1, 1]];
+    for (const p of parts) {
+      const cc = document.createElement('canvas'); cc.width = Math.round(c.width * p[2]); cc.height = Math.round(c.height * p[3]);
+      cc.getContext('2d').drawImage(c, c.width * p[0], c.height * p[1], cc.width, cc.height, 0, 0, cc.width, cc.height);
+      try { const r = reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cc)))); if (r) return r.getText(); } catch (e) { reader.reset(); }
+    }
+    return '';
+  }
+
+  /** onCode(code) 回傳 { ok, text, add }：結果直接寫在鏡頭視窗裡（不會被蓋住）。keep=true：掃到一台繼續開著 */
   async function openCamera(onCode, keep) {
     const el = X().el;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { X().toast('這個瀏覽器不能用鏡頭，請用掃描槍或手動輸入'); return; }
     const video = el('video', { class: 'sv-video', playsinline: true, muted: true, autoplay: true });
-    video.muted = true;
-    const msg = el('p', { class: 'small', 'aria-live': 'polite', text: '把條碼對準框框…' });
+    video.muted = true; video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', '');
+    const msg = el('p', { class: 'small sv-cammsg', 'aria-live': 'polite', text: '開啟鏡頭中…' });
+    const act = el('div', { class: 'sv-camact' });
     const stop = el('button', { class: 'btn btn-primary', text: '關閉鏡頭' });
-    let stream = null, reader = null, timer = 0, closed = false, lastCode = '', lastAt = 0;
+    // 備用：拍一張照片再讀條碼（iPhone 拍照的解析度比即時畫面高很多，最穩）
+    const shot = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'aria-label': '拍照讀條碼' });
+    const shotBtn = el('button', { class: 'btn btn-outline', text: '📸 改用拍照', onclick: () => shot.click() });
+    shot.addEventListener('change', async () => {
+      const f = shot.files[0]; shot.value = ''; if (!f) return;
+      msg.textContent = '讀取照片中…'; msg.className = 'small sv-cammsg';
+      try {
+        await loadScript('lib/zxing.min.js');
+        const img = await new Promise((ok, bad) => { const rd = new FileReader(); rd.onload = () => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => bad(new Error('不是圖片')); im.src = rd.result; }; rd.onerror = () => bad(new Error('讀檔失敗')); rd.readAsDataURL(f); });
+        const code = photoDecode(img);
+        if (code) { lastCode = ''; got(code); }
+        else { msg.textContent = '這張照片讀不到條碼：靠近一點、讓條碼橫放在畫面中間、對焦清楚再拍一次'; msg.className = 'small sv-cammsg bad'; }
+      } catch (e) { msg.textContent = '讀不了照片：' + e.message; msg.className = 'small sv-cammsg bad'; }
+    });
+    let stream = null, timer = 0, closed = false, lastCode = '', lastAt = 0, busy = false;
     const done = () => {
       if (closed) return;
       closed = true; clearInterval(timer); camStop = null;
-      try { if (reader) reader.reset(); } catch (e) { /* 已經停了 */ }
       if (stream) stream.getTracks().forEach((t) => t.stop());
       closeModal();
     };
     stop.addEventListener('click', done);
-    modal('掃條碼', [el('div', { class: 'sv-cambox' }, [video, el('span', { class: 'sv-aim' })]), msg, el('div', { class: 'mact' }, [stop])]);
+    modal('掃條碼', [el('div', { class: 'sv-cambox' }, [video, el('span', { class: 'sv-aim' })]), msg, act, el('div', { class: 'mact' }, [shotBtn, shot, stop])]);
     camStop = done;   // 其他視窗蓋上來（例如掃到沒登記的序號要新增）時，鏡頭也要關掉
-    const m = document.getElementById('sv-modal'); if (m) m.addEventListener('click', (e) => { if (e.target === m) done(); });
-    const got = (code) => {
+    const got = (raw) => {
+      const code = cleanCode(raw);
+      if (!code) return;
       const now = Date.now();
       if (code === lastCode && now - lastAt < 2500) return;   // 同一個條碼 2.5 秒內不重複
       lastCode = code; lastAt = now;
-      msg.textContent = '掃到：' + code;
-      onCode(code);
-      if (!keep) done();
+      const r = onCode(code) || { ok: true, text: '掃到：' + code };
+      msg.textContent = r.text || ('掃到：' + code);
+      msg.className = 'small sv-cammsg ' + (r.ok ? 'ok' : 'bad');
+      act.textContent = '';
+      if (r.add) {
+        // 沒登記的序號：直接開「新增樣品」，序號已經填好
+        act.appendChild(el('button', { class: 'btn btn-primary big', text: '＋ 新增這個序號 ' + code, onclick: () => { done(); sampleForm(null, { serial: code }); } }));
+      }
+      if (r.ok && !keep) setTimeout(done, 600);
     };
     try {
+      // 要高解析度：iPhone 預設 640×480，條碼的線太細會解不出來
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      if (closed) { stream.getTracks().forEach((t) => t.stop()); return; }
+      video.srcObject = stream;
+      await video.play();
+      try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {};
+        if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* 不支援自動對焦設定 */ }
+      let decode;
       if ('BarcodeDetector' in window) {
-        // Chrome（Android、電腦）內建：不用載入程式庫
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-        if (closed) { stream.getTracks().forEach((t) => t.stop()); return; }
-        video.srcObject = stream; await video.play();
-        const det = new window.BarcodeDetector({ formats: ['code_128', 'code_39', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'qr_code', 'itf', 'codabar', 'data_matrix'] });
-        timer = setInterval(async () => {
-          if (closed || video.readyState < 2) return;
-          try { const r = await det.detect(video); if (r && r[0] && r[0].rawValue) got(r[0].rawValue); } catch (e) { /* 這一格沒掃到 */ }
-        }, 250);
+        const det = new window.BarcodeDetector({ formats: ['code_128', 'code_39', 'code_93', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'codabar', 'qr_code', 'data_matrix'] });
+        decode = async () => { const r = await det.detect(video); return r && r[0] ? r[0].rawValue : ''; };
       } else {
-        // iPhone Safari 等：用 ZXing（第一次會下載約 330KB）
-        msg.textContent = '載入掃描程式…';
+        msg.textContent = '載入掃描程式…（第一次約 330KB）';
         await loadScript('lib/zxing.min.js');
         if (closed) return;
-        reader = new window.ZXing.BrowserMultiFormatReader();
-        msg.textContent = '把條碼對準框框…';
-        await reader.decodeFromConstraints({ video: { facingMode: 'environment' } }, video, (res) => { if (res && !closed) got(res.getText()); });
+        const zx = zxDecoder();
+        decode = async () => zx(video, video.videoWidth, video.videoHeight);
       }
+      msg.textContent = '把條碼放進綠框，離 15～25 公分，對焦清楚就會自動讀到';
+      timer = setInterval(async () => {
+        if (closed || busy || video.readyState < 2 || !video.videoWidth) return;
+        busy = true;
+        try { const c = await decode(); if (c) got(c); } catch (e) { /* 這一格沒掃到 */ }
+        busy = false;
+      }, 180);
     } catch (e) {
-      msg.textContent = /Permission|NotAllowed/i.test(String(e && e.name || e)) ? '沒有鏡頭權限：請在瀏覽器網址列允許使用相機' : '開不了鏡頭：' + (e.message || e);
+      msg.textContent = /Permission|NotAllowed/i.test(String(e && e.name || e)) ? '沒有鏡頭權限：請在瀏覽器允許使用相機（iPhone：設定 → Safari → 相機）' : '開不了鏡頭：' + (e.message || e);
+      msg.className = 'small sv-cammsg bad';
     }
   }
 
