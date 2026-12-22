@@ -171,6 +171,79 @@
   }
 
 
+  /** 一張照片讀很多個條碼（外箱標籤一次 6～幾十個序號）：切成橫條逐條讀，讀到一個就塗白再讀下一個 */
+  function multiDecode(img, maxW) {
+  const Z = window.ZXing;
+  const W0 = img.naturalWidth || img.width, H0 = img.naturalHeight || img.height;
+  const k = Math.min(1, (maxW || 2400) / W0);
+  const c = document.createElement('canvas'); c.width = Math.round(W0 * k); c.height = Math.round(H0 * k);
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, c.width, c.height);
+  const hints = new Map();
+  hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, ['CODE_128', 'CODE_39', 'CODE_93', 'EAN_13', 'UPC_A', 'ITF', 'QR_CODE', 'DATA_MATRIX'].map((f) => Z.BarcodeFormat[f]));
+  hints.set(Z.DecodeHintType.TRY_HARDER, true);
+  const reader = new Z.MultiFormatReader(); reader.setHints(hints);
+  const found = new Map();
+  const strip = document.createElement('canvas'), sg = strip.getContext('2d', { willReadFrequently: true });
+  const H = c.height, W = c.width;
+  for (const frac of [0.06, 0.1, 0.16]) {
+    const sh = Math.max(40, Math.round(H * frac)), step = Math.round(sh / 2);
+    for (let y = 0; y + sh <= H + step; y += step) {
+      const yy = Math.min(y, H - sh);
+      strip.width = W; strip.height = sh;
+      sg.drawImage(c, 0, yy, W, sh, 0, 0, W, sh);
+      for (let t = 0; t < 8; t++) {
+        let r;
+        try { r = reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(strip)))); } catch (e) { reader.reset(); break; }
+        reader.reset();
+        const txt = r.getText();
+        if (!found.has(txt)) found.set(txt, { text: txt, fmt: String(r.getBarcodeFormat()), y: yy });
+        const pts = r.getResultPoints() || [];
+        let x0 = W, x1 = 0; pts.forEach((p) => { x0 = Math.min(x0, p.getX()); x1 = Math.max(x1, p.getX()); });
+        if (!pts.length) break;
+        const pad = Math.max(20, (x1 - x0) * 0.08);
+        sg.fillStyle = '#fff'; sg.fillRect(Math.max(0, x0 - pad), 0, Math.min(W, x1 - x0 + 2 * pad), sh);
+      }
+    }
+  }
+  return [...found.values()];
+  }
+
+  /** 開相機拍照（或選照片）→ 回傳照片 Image；取消回傳 null */
+  function pickPhoto() {
+    return new Promise((ok, bad) => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment');
+      inp.addEventListener('change', () => {
+        const f = inp.files[0]; if (!f) { ok(null); return; }
+        const rd = new FileReader();
+        rd.onload = () => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => bad(new Error('不是圖片')); im.src = rd.result; };
+        rd.onerror = () => bad(new Error('讀檔失敗')); rd.readAsDataURL(f);
+      });
+      inp.click();
+    });
+  }
+
+  /** 照片 → 讀出所有條碼（照片很大時先縮到寬 3000） */
+  async function decodePhoto(im) {
+    await loadScript('lib/zxing.min.js');
+    await new Promise((r) => setTimeout(r, 50));   // 先讓「讀取中」畫面出來
+    return multiDecode(im, 3000).map((x) => ({ text: cleanCode(x.text), fmt: x.fmt }));
+  }
+
+  /** 分類：哪些是序號、哪些是型號、哪些是其他（UPC、外箱編號、數量） */
+  function classify(list, models) {
+    const K = (t) => String(t || '').toUpperCase().replace(/\s+/g, '');
+    const mk = {}; (models || []).forEach((m) => { mk[K(m)] = m; });
+    const out = { models: [], serials: [], other: [] };
+    list.forEach((x) => {
+      const t = x.text, k = K(t);
+      if (mk[k]) out.models.push(mk[k]);
+      else if (/^(?=.*[A-Z])(?=(?:.*\d){5})[A-Z0-9]{7,24}$/i.test(t)) out.serials.push(t);
+      else if (/[A-Z]/i.test(t) && /-/.test(t) && t.length <= 30) out.models.push(t);   // 有字母和「-」：多半是型號（例如 MV6G2-K）
+      else out.other.push(t);
+    });
+    return out;
+  }
+
   window.GDScan = { openCamera: function (onCode, keep) { return openCamera(onCode, keep); }, cleanCode: cleanCode, beep: beep, loadScript: loadScript,
-    stop: function () { if (camStop) camStop(); } };
+    stop: function () { if (camStop) camStop(); }, pickPhoto: pickPhoto, decodePhoto: decodePhoto, classify: classify, multiDecode: multiDecode };
 })();

@@ -299,6 +299,7 @@
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onCode(inp.value); inp.value = ''; } });
       const paste = el('button', { class: 'btn btn-outline', text: '貼上多筆', onclick: () => pasteForm(l, onCode) });
       wrap.appendChild(el('div', { class: 'sv-qrow' }, [inp, el('button', { class: 'btn btn-outline sv-cam', text: '📷', 'aria-label': '用鏡頭掃', onclick: () => S().openCamera(onCode, true) }), paste]));
+      wrap.appendChild(el('button', { class: 'btn btn-primary rv-box', text: '📦 拍外箱標籤（一次讀整箱序號）', onclick: () => boxPhoto() }));
     }
     wrap.appendChild(msg);
     wrap.appendChild(chips);
@@ -307,6 +308,70 @@
     return wrap;
   }
 
+  /** 加序號到某個型號的排隊（重複的略過）；回傳加了幾個 */
+  function enqueue(model, list) {
+    const all = {};
+    B.lines.forEach((x) => x.serials.forEach((sn) => { all[key(sn)] = x.model; }));
+    queue.forEach((x) => { all[key(x.serial)] = x.model; });
+    let n = 0;
+    list.forEach((sn) => { const k = key(sn); if (!k || all[k]) return; all[k] = model; queue.push({ serial: sn, model: model }); pend[k] = 'wait'; n++; });
+    if (n) flushSoon();
+    return n;
+  }
+
+  /** 拍外箱標籤：一張照片讀出型號條碼和所有序號條碼，確認後一次加入 */
+  async function boxPhoto(given) {
+    const el = X().el;
+    let list = given;
+    if (!list) {
+      let im;
+      try { im = await S().pickPhoto(); } catch (e) { X().toast('讀不了照片：' + e.message); return; }
+      if (!im) return;
+      modal('外箱標籤', [el('p', { class: 'small', text: '讀取照片中…（大約 2～5 秒）' })]);
+      try { list = await S().decodePhoto(im); } catch (e) { closeModal(); X().toast('讀不了照片：' + e.message); return; }
+    }
+    const models = B.lines.map((l) => l.model);
+    const c = S().classify(list, models);
+    const inB = c.models.filter((m) => models.indexOf(m) >= 0);
+    const notIn = c.models.filter((m) => models.indexOf(m) < 0);
+    let target = inB[0] || cur;
+    const done = {};
+    B.lines.forEach((x) => x.serials.forEach((sn) => { done[key(sn)] = x.model; }));
+    queue.forEach((x) => { done[key(x.serial)] = x.model; });
+    const checks = c.serials.map((sn) => { const cb = el('input', { type: 'checkbox', 'aria-label': '加入 ' + sn }); cb.checked = !done[key(sn)]; cb.disabled = !!done[key(sn)]; return [sn, cb]; });
+    const sel = el('select', { 'aria-label': '加到哪個型號' }, models.map((m) => el('option', { value: m, text: m })));
+    sel.value = target;
+    const warn = [];
+    if (!c.serials.length) warn.push('照片裡沒有讀到序號條碼。靠近一點、讓整張貼紙在畫面裡、對焦清楚再拍一次。');
+    if (!inB.length && !notIn.length && c.serials.length) warn.push('沒讀到型號條碼，請確認要加到哪個型號。');
+    if (inB.length > 1) warn.push('照片裡有好幾個型號（' + inB.join('、') + '），請一次拍一箱。');
+    const go = el('button', { class: 'btn btn-primary big', text: '加入' });
+    const upd = () => { const n = checks.filter((x) => x[1].checked && !x[1].disabled).length; go.textContent = '加入 ' + n + ' 個序號到 ' + sel.value; go.disabled = !n; };
+    checks.forEach((x) => x[1].addEventListener('change', upd)); sel.addEventListener('change', upd);
+    go.addEventListener('click', () => {
+      const pick = checks.filter((x) => x[1].checked && !x[1].disabled).map((x) => x[0]);
+      const n = enqueue(sel.value, pick);
+      closeModal(); cur = sel.value; S().beep(true);
+      X().toast('已加入 ' + n + ' 個序號到 ' + sel.value + '，背景送出中');
+      renderBatch();
+    });
+    const addLine = notIn.length ? el('button', { class: 'copy primary', text: '＋ 把 ' + notIn[0] + ' 加到到貨單', onclick: async () => {
+      try { await X().api('recv.line', { id: B.id, model: notIn[0], qty: c.serials.length }); closeModal(); cur = notIn[0]; await openBatch(B.id); boxPhoto(list); } catch (e) { X().toast(e.message); }
+    } }) : null;
+    modal('外箱標籤', [
+      inB.length ? el('div', { class: 'sv-hit ok' }, [el('b', { text: '型號 ' + inB.join('、') }), el('span', { class: 'small', text: '讀到 ' + c.serials.length + ' 個序號' }),
+        (() => { const l = B.lines.find((x) => x.model === inB[0]); return l ? el('span', { class: 'small', text: '｜這個型號應到 ' + l.qty + '、已到 ' + (l.serials.length + queue.filter((q2) => q2.model === l.model).length) }) : null; })()]) : null,
+      c.serials.length ? el('p', { class: 'muted small', text: '跟貼紙上的數量（QTY）對一下；少讀到的可以再拍一張（讀過的會自動略過），或用掃描槍補掃。' }) : null,
+      notIn.length ? el('div', { class: 'sv-hit miss' }, [el('b', { text: '這箱是 ' + notIn.join('、') + '，到貨單裡沒有這個型號' }), addLine]) : null,
+      warn.length ? el('p', { class: 'warn small', text: warn.join(' ') }) : null,
+      c.serials.length ? field('加到型號', sel) : null,
+      el('div', { class: 'rv-boxlist' }, checks.map((x) => el('label', { class: 'ck' + (x[1].disabled ? ' muted' : '') }, [x[1], el('span', { class: 'rv-sn', text: x[0] }),
+        x[1].disabled ? el('span', { class: 'small', text: '　已掃過（' + done[key(x[0])] + '）' }) : null]))),
+      c.other.length ? el('p', { class: 'muted small', text: '其他條碼（不是序號，不會加入）：' + c.other.join('、') }) : null,
+      el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '重拍', onclick: () => { closeModal(); boxPhoto(); } }), c.serials.length ? go : el('button', { class: 'btn btn-primary', text: '關閉', onclick: closeModal })])
+    ]);
+    if (c.serials.length) upd();
+  }
   /** 送出排隊中的序號（0.6 秒內掃到的一起送；送的時候不擋畫面） */
   function flushSoon() { clearTimeout(flushT); flushT = setTimeout(flush, 600); }
   async function flush() {
