@@ -85,12 +85,60 @@
     paint([header(),
       el('div', { class: 'sv-stats' }, [stat(open.length, '進行中'), stat(L.orders.filter((o) => !o.recv).length, '已下訂待到貨'), stat(L.batches.filter((b) => b.status === '已完成').length, '已完成')]),
       el('div', { class: 'panel sv-body' }, [
-        L.canEdit ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-primary', text: '＋ 新到貨單', onclick: newForm })]) : null,
+        L.canEdit ? el('button', { class: 'btn btn-primary rv-box', text: '📦 拍外箱標籤（自動認型號、一次讀整箱序號）', onclick: () => listBox_() }) : null,
+        L.canEdit ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline', text: '＋ 新到貨單（從訂貨單／Excel／手動）', onclick: newForm })]) : null,
         el('div', { class: 'sv-qrow' }, [find, el('button', { class: 'btn btn-outline', text: '查', onclick: doFind })]), findOut,
         el('div', { class: 'label', text: '到貨單' }), qi, listBox
       ])]);
     draw();
   }
+  /** 清單頁拍外箱：認出型號 → 加到進行中、有這個型號的到貨單；沒有就建一張新的 → 再確認序號 */
+  async function listBox_() {
+    const el = X().el;
+    let im;
+    try { im = await S().pickPhoto(); } catch (e) { X().toast('讀不了照片：' + e.message); return; }
+    if (!im) return;
+    modal('外箱標籤', [el('p', { class: 'small', text: '讀取照片中…（大約 2～5 秒）' })]);
+    let list;
+    try { list = await S().decodePhoto(im); } catch (e) { closeModal(); X().toast('讀不了照片：' + e.message); return; }
+    const c = S().classify(list, []);
+    const model = c.models[0] || '';
+    if (!c.serials.length) {
+      modal('外箱標籤', [el('p', { class: 'warn small', text: '照片裡沒有讀到序號條碼。靠近一點、讓整張貼紙在畫面裡、對焦清楚再拍一次。' }),
+        c.other.length ? el('p', { class: 'muted small', text: '讀到的其他條碼：' + c.other.join('、') }) : null,
+        el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '關閉', onclick: closeModal }), el('button', { class: 'btn btn-primary', text: '重拍', onclick: () => { closeModal(); listBox_(); } })])]);
+      return;
+    }
+    const mIn = el('input', { maxlength: '60', value: model, placeholder: '型號（照片沒讀到型號條碼時請填）' });
+    const open = L.batches.filter((b) => b.status === '進行中' || b.status === '部分入庫');
+    const sel = el('select', { 'aria-label': '加到哪張到貨單' }, [el('option', { value: '', text: '建一張新的到貨單' })].concat(open.map((b) => el('option', { value: b.id, text: b.id + '（' + (b.brand || '') + '・' + b.got + '/' + b.qty + '）' }))));
+    const msg = el('p', { class: 'warn small', role: 'alert' });
+    const go = el('button', { class: 'btn btn-primary big', text: '下一步：確認序號' });
+    // 進行中的到貨單裡有這個型號：預設選它
+    (async () => { for (const b of open) { try { const g = await X().api('recv.get', { id: b.id }, { silent: true }); if (g.lines.some((l) => key(l.model) === key(mIn.value))) { sel.value = b.id; break; } } catch (e) { /* 略過 */ } } })();
+    go.addEventListener('click', async () => {
+      const m = mIn.value.trim(); if (!m) { msg.textContent = '請填型號'; return; }
+      go.disabled = true;
+      try {
+        let id = sel.value;
+        if (!id) id = (await X().api('recv.create', { brand: 'Shure', src: '手動', note: '拍外箱建立', lines: [{ model: m, qty: c.serials.length }] })).id;
+        else {
+          const g = await X().api('recv.get', { id: id }, { silent: true });
+          if (!g.lines.some((l) => key(l.model) === key(m))) await X().api('recv.line', { id: id, model: m, qty: c.serials.length });
+        }
+        closeModal(); cur = m;
+        history.replaceState(null, '', '#receiving/' + id);
+        await openBatch(id);
+        boxPhoto(list);
+      } catch (e) { msg.textContent = e.message; go.disabled = false; }
+    });
+    modal('外箱標籤', [
+      el('div', { class: 'sv-hit ok' }, [el('b', { text: (model ? '型號 ' + model + '・' : '') + '讀到 ' + c.serials.length + ' 個序號' })]),
+      field('型號', mIn), field('加到', sel), msg,
+      el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])
+    ]);
+  }
+
   function stat(n, label) { return X().el('div', { class: 'sv-stat' }, [X().el('b', { text: String(n) }), X().el('span', { text: label })]); }
 
   /* ---------- 新到貨單：從訂貨單／匯入 Excel／手動 ---------- */
@@ -233,8 +281,12 @@
         el('span', { class: 'rv-line-n' + (l.got > l.qty ? ' over' : ''), text: l.got + ' / ' + l.qty })
       ]));
     });
+    // 拍外箱：放最上面，會自動認型號，不用先選；不能掃時寫原因
+    const boxBtn = ed ? el('button', { class: 'btn btn-primary rv-box', text: '📦 拍外箱標籤（一次讀整箱序號，自動認型號）', onclick: () => boxPhoto() })
+      : el('p', { class: 'sv-hit', text: B.status === '作廢' ? '這張到貨單已作廢，不能再掃。' : B.status === '已完成' ? '這張到貨單已完成，不能再掃。要補掃請建新的到貨單。' : '你的帳號只能看，不能掃。' });
     const kids = [header(B.id), head, el('div', { class: 'panel sv-body' }, [
-      el('div', { class: 'label', text: '型號（點一個開始掃）' }), linesBox,
+      boxBtn,
+      el('div', { class: 'label', text: '型號（點一個，用掃描槍或鏡頭一台一台掃）' }), linesBox,
       ed ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline btn-sm', text: '＋ 加型號', onclick: () => lineForm(null) })]) : null,
       scanPanel()
     ])];
@@ -299,7 +351,6 @@
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onCode(inp.value); inp.value = ''; } });
       const paste = el('button', { class: 'btn btn-outline', text: '貼上多筆', onclick: () => pasteForm(l, onCode) });
       wrap.appendChild(el('div', { class: 'sv-qrow' }, [inp, el('button', { class: 'btn btn-outline sv-cam', text: '📷', 'aria-label': '用鏡頭掃', onclick: () => S().openCamera(onCode, true) }), paste]));
-      wrap.appendChild(el('button', { class: 'btn btn-primary rv-box', text: '📦 拍外箱標籤（一次讀整箱序號）', onclick: () => boxPhoto() }));
     }
     wrap.appendChild(msg);
     wrap.appendChild(chips);
