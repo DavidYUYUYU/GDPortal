@@ -170,7 +170,8 @@
     const pn = el('span', { class: 'dc-pn', 'aria-live': 'polite' });
     const prev = el('button', { class: 'btn btn-outline', text: '← 上一頁' }), next = el('button', { class: 'btn btn-outline', text: '下一頁 →' });
     const jump = el('select', { 'aria-label': '跳到第幾頁' });
-    const full = el('button', { class: 'btn btn-ghost', text: '⛶ 放大' });
+    const full = el('button', { class: 'btn btn-primary', text: '⛶ 全螢幕' });
+    let fs = null;   // 全螢幕：{ ov, cv, pn, bar, pg }
     main.appendChild(stage); main.appendChild(msg);
     main.appendChild(el('div', { class: 'dc-ctl' }, [prev, pn, jump, next, full]));
     main.appendChild(doneBtn);
@@ -192,15 +193,19 @@
         while (want) {
           const p = want; want = 0;
           const pg = await doc.getPage(p);
-          const w = stage.clientWidth || 800;
           const v1 = pg.getViewport({ scale: 1 });
-          const scale = Math.min(4, (w / v1.width) * (window.devicePixelRatio || 1));
-          const vp = pg.getViewport({ scale: scale });
-          cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
-          cv.style.width = '100%';
-          await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+          const dpr = window.devicePixelRatio || 1;
+          // 一般：跟畫面一樣寬；全螢幕：整頁塞進螢幕（不切掉）
+          const tgt = fs ? fs.cv : cv;
+          const fit = fs ? Math.min(fs.ov.clientWidth / v1.width, (fs.ov.clientHeight - 6) / v1.height) : (stage.clientWidth || 800) / v1.width;
+          const vp = pg.getViewport({ scale: Math.min(5, fit * dpr) });
+          tgt.width = Math.round(vp.width); tgt.height = Math.round(vp.height);
+          tgt.style.width = Math.round(vp.width / dpr) + 'px'; tgt.style.height = Math.round(vp.height / dpr) + 'px';
+          if (!fs) { cv.style.width = '100%'; cv.style.height = 'auto'; }
+          await pg.render({ canvasContext: tgt.getContext('2d'), viewport: vp }).promise;
           page = p;
           pn.textContent = p + ' / ' + N; jump.value = String(p);
+          if (fs) { fs.pn.textContent = p + ' / ' + N; fs.pg.style.width = (p / N * 100) + '%'; fs.prev.disabled = p <= 1; fs.next.disabled = p >= N; }
           cv.setAttribute('aria-label', d.name + '，第 ' + p + ' 頁，共 ' + N + ' 頁');
           prev.disabled = p <= 1; next.disabled = p >= N;
           doneBtn.classList.toggle('pulse', p >= N);
@@ -212,15 +217,66 @@
     prev.addEventListener('click', () => { if (page > 1) render(page - 1); });
     next.addEventListener('click', () => { if (page < N) render(page + 1); });
     jump.addEventListener('change', () => render(Number(jump.value)));
-    full.addEventListener('click', () => { const on = !box.classList.contains('dc-full'); box.classList.toggle('dc-full', on); full.textContent = on ? '⤡ 縮小' : '⛶ 放大'; render(page); });
-    const key = (e) => { if (/INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName || '')) return; if (e.key === 'ArrowRight' && page < N) render(page + 1); if (e.key === 'ArrowLeft' && page > 1) render(page - 1); };
+    // ---------- 全螢幕：黑底、整頁顯示；點左右兩側、←／→、手機左右滑換頁；3 秒沒動作控制列自動藏 ----------
+    let hideT = 0;
+    function poke() {
+      if (!fs) return;
+      fs.ov.classList.remove('idle'); clearTimeout(hideT);
+      hideT = setTimeout(() => { if (fs) fs.ov.classList.add('idle'); }, 3000);
+    }
+    function enterFs() {
+      if (fs) return;
+      const fcv = el('canvas', { class: 'dc-fs-cv', role: 'img', 'aria-label': d.name });
+      const fpn = el('span', { class: 'dc-fs-n', 'aria-live': 'polite' });
+      const fprev = el('button', { type: 'button', text: '←', 'aria-label': '上一頁' }), fnext = el('button', { type: 'button', text: '→', 'aria-label': '下一頁' });
+      const fx = el('button', { type: 'button', text: '✕ 離開全螢幕（Esc）' });
+      const fpg = el('i');
+      const zl = el('div', { class: 'dc-fs-z l', role: 'button', tabindex: '0', 'aria-label': '上一頁' }), zr = el('div', { class: 'dc-fs-z r', role: 'button', tabindex: '0', 'aria-label': '下一頁' });
+      const ov = el('div', { class: 'dc-fs', role: 'dialog', 'aria-modal': 'true', 'aria-label': d.name + ' 全螢幕' }, [
+        fcv, zl, zr, el('div', { class: 'dc-fs-pg' }, [fpg]), el('div', { class: 'dc-fs-bar' }, [fprev, fpn, fnext, fx])]);
+      document.body.appendChild(ov);
+      document.body.classList.add('dc-fs-on');
+      fs = { ov: ov, cv: fcv, pn: fpn, pg: fpg, prev: fprev, next: fnext };
+      const go = (k) => { poke(); if (k < 0 && page > 1) render(page - 1); if (k > 0 && page < N) render(page + 1); };
+      fprev.addEventListener('click', () => go(-1)); fnext.addEventListener('click', () => go(1)); fx.addEventListener('click', exitFs);
+      zl.addEventListener('click', () => go(-1)); zr.addEventListener('click', () => go(1));
+      [zl, zr].forEach((z, i) => z.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(i ? 1 : -1); } }));
+      ov.addEventListener('mousemove', poke); ov.addEventListener('touchstart', poke, { passive: true });
+      let tx = 0;
+      ov.addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; }, { passive: true });
+      ov.addEventListener('touchend', (e) => { const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); });
+      // 電腦、Android：真的全螢幕；iPhone Safari 不支援，就用鋪滿畫面的方式
+      const req = ov.requestFullscreen || ov.webkitRequestFullscreen;
+      if (req) { try { const r = req.call(ov); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 不支援就算了 */ } }
+      poke(); fx.focus();
+      setTimeout(() => render(page), 60);
+    }
+    function exitFs() {
+      if (!fs) return;
+      const f = fs; fs = null; clearTimeout(hideT);
+      f.ov.remove(); document.body.classList.remove('dc-fs-on');
+      const fe = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fe) { const ex = document.exitFullscreen || document.webkitExitFullscreen; try { const r = ex.call(document); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 已經離開 */ } }
+      render(page); full.focus();
+    }
+    // 使用者用瀏覽器的方式離開全螢幕（按 Esc）：一起關掉
+    const onFsChange = () => { if (fs && !(document.fullscreenElement || document.webkitFullscreenElement) && fs.wasFull) exitFs(); else if (fs) { fs.wasFull = !!(document.fullscreenElement || document.webkitFullscreenElement); render(page); } };
+    document.addEventListener('fullscreenchange', onFsChange); document.addEventListener('webkitfullscreenchange', onFsChange);
+    full.addEventListener('click', enterFs);
+    const key = (e) => {
+      if (/INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName || '')) return;
+      if (e.key === 'ArrowRight' && page < N) { poke(); render(page + 1); }
+      if (e.key === 'ArrowLeft' && page > 1) { poke(); render(page - 1); }
+      if (e.key === 'Escape' && fs) exitFs();
+    };
     document.addEventListener('keydown', key);
     let sx = 0;
     stage.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
     stage.addEventListener('touchend', (e) => { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 50) { if (dx < 0 && page < N) render(page + 1); if (dx > 0 && page > 1) render(page - 1); } });
     let rt; const onResize = () => { clearTimeout(rt); rt = setTimeout(() => render(page), 200); };
     window.addEventListener('resize', onResize);
-    viewer = { stop() { document.removeEventListener('keydown', key); window.removeEventListener('resize', onResize); try { doc.destroy(); } catch (e) {} } };
+    viewer = { stop() { exitFs(); document.removeEventListener('keydown', key); window.removeEventListener('resize', onResize);
+      document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange); try { doc.destroy(); } catch (e) {} } };
     render(page);
   }
 
