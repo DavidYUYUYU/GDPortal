@@ -1,11 +1,11 @@
-/* GD 業務總入口 前端 v1.10.3
+/* GD 業務總入口 前端 v1.11.0
  * 安全重點：
  * - 登入憑證只存在 sessionStorage（關掉分頁就消失），不存任何業務資料到瀏覽器。
  * - 所有畫面文字用 textContent 放入，不用 innerHTML，避免被插入惡意程式。
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.10.3';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.11.0';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -134,7 +134,7 @@
   const LOAD_TITLE = {
     bootstrap: '載入首頁', 'stock.get': '讀取庫存表', 'stock.level': '讀取庫存水位', 'price.list': '讀取價格表', 'eol.list': '讀取停產清單',
     'orders.init': '讀取訂貨資料', 'orders.list': '讀取訂貨申請', 'orders.create': '送出訂貨申請', 'orders.update': '更新訂貨狀態',
-    'orders.export': '匯出 Excel', 'samples.list': '讀取樣品', 'recv.list': '讀取到貨單', 'recv.get': '讀取到貨單', 'recv.create': '建立到貨單', 'recv.finish': '完成入庫', 'recv.mail': '寄信中', 'recv.find': '查序號', 'samples.lend': '登記借出', 'samples.returnSid': '登記歸還', 'samples.import': '匯入樣品清單', 'samples.export': '匯出 Excel', 'samples.apply': '送出借用申請', 'admin.list': '讀取帳號與權限', 'admin.site': '讀取網站外觀', 'admin.siteSave': '儲存網站外觀',
+    'orders.export': '匯出 Excel', 'samples.list': '讀取樣品', 'recv.list': '讀取到貨單', 'docs.list': '讀取文件', 'docs.get': '讀取文件', 'docs.file': '下載文件', 'docs.upload': '上傳檔案', 'docs.save': '儲存文件', 'recv.get': '讀取到貨單', 'recv.create': '建立到貨單', 'recv.finish': '完成入庫', 'recv.mail': '寄信中', 'recv.find': '查序號', 'samples.lend': '登記借出', 'samples.returnSid': '登記歸還', 'samples.import': '匯入樣品清單', 'samples.export': '匯出 Excel', 'samples.apply': '送出借用申請', 'admin.list': '讀取帳號與權限', 'admin.site': '讀取網站外觀', 'admin.siteSave': '儲存網站外觀',
     'stock.cfgSave': '儲存水位設定', 'stock.whSave': '儲存倉庫設定', 'stock.salesUpload': '上傳業績表'
   };
   const LOAD_STEPS = {
@@ -495,6 +495,7 @@
 
   function row(left, right, rightCls, url) {
     const kids = [el('span', { text: left }), el('span', { class: 'row-r ' + (rightCls || ''), text: right || '' })];
+    if (url && url[0] === '#') return el('a', { class: 'row', href: url, onclick: () => { const b = $('search-results'); if (b) b.hidden = true; } }, kids);   // 總入口裡的頁面：同一個分頁打開
     return url ? el('a', { class: 'row', href: url, target: '_blank', rel: 'noopener noreferrer' }, kids) : el('div', { class: 'row' }, kids);
   }
 
@@ -516,29 +517,43 @@
       ])
     ]));
 
-    // 技術文件
+    // 技術文件（含教育訓練）：分類＋品牌篩選；上傳的檔案、文章在網頁裡看（docs.js），外部連結開新分頁
     const brands = Array.from(new Set(D.docs.map((d) => d.brand).filter(Boolean)));
-    let pick = '全部', showAll = false;
+    const DCATS = ['規格書', '說明書', '標案規格', '認證', '教育訓練'];
+    const cats = DCATS.concat(Array.from(new Set(D.docs.map((d) => d.cat).filter((c) => c && DCATS.indexOf(c) < 0))));
+    let pick = '全部', pickCat = '全部';
     const list = el('div', { class: 'rows' });
-    const chips = el('div', { class: 'chips' });
-    const more = el('button', { class: 'card-link as-btn' });
+    const chips = el('div', { class: 'chips' }), catChips = el('div', { class: 'chips' });
+    const canDoc = D.me.role === '管理者' || D.me.role === 'PM';
+    const ICON = { article: '文章', file: 'PDF', link: '連結' };
     function drawDocs() {
-      chips.textContent = '';
-      ['全部'].concat(brands).forEach((b) => chips.appendChild(el('button', {
-        class: 'chip' + (b === pick ? ' on' : ''), text: b, onclick: () => { pick = b; drawDocs(); } })));
-      const docs = D.docs.filter((d) => pick === '全部' || d.brand === pick);
+      chips.textContent = ''; catChips.textContent = '';
+      ['全部'].concat(cats).forEach((c) => catChips.appendChild(el('button', { class: 'chip' + (c === pickCat ? ' on' : ''), text: c, onclick: () => { pickCat = c; drawDocs(); } })));
+      if (brands.length > 1) ['全部'].concat(brands).forEach((b) => chips.appendChild(el('button', {
+        class: 'chip' + (b === pick ? ' on' : ''), text: b === '全部' ? '全部品牌' : b, onclick: () => { pick = b; drawDocs(); } })));
+      const docs = D.docs.filter((d) => (pick === '全部' || d.brand === pick) && (pickCat === '全部' || d.cat === pickCat));
       list.textContent = '';
-      (showAll ? docs : docs.slice(0, 5)).forEach((d) => list.appendChild(row(d.name, [d.type, d.date].filter(Boolean).join(' · '), '', safeUrl(d.url))));
-      if (!docs.length) list.appendChild(el('p', { class: 'muted small', text: '目前沒有文件' }));
-      more.hidden = docs.length <= 5;
-      more.textContent = showAll ? '收起' : '顯示全部（' + docs.length + '）';
+      docs.slice(0, 6).forEach((d) => {
+        const href = d.kind === 'link' ? safeUrl(d.url) : '#docs/' + encodeURIComponent(d.id);
+        const a = el('a', { class: 'row doc-row', href: href || '#docs' }, [
+          el('span', { class: 'doc-ic', text: d.kind === 'file' ? (d.type === '圖片' ? '圖片' : d.pages ? '簡報' : 'PDF') : ICON[d.kind] || '連結' }),
+          el('span', { class: 'doc-m' }, [el('span', { text: d.name }), el('small', { class: 'muted', text: [d.cat, d.brand, d.date].filter(Boolean).join('・') })]),
+          d.req ? el('span', { class: 'doc-req', text: '必修' }) : null
+        ]);
+        if (d.kind === 'link') { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+        list.appendChild(a);
+      });
+      if (!docs.length) list.appendChild(el('p', { class: 'muted small', text: D.docs.length ? '這個分類還沒有文件' : '目前沒有文件' + (canDoc ? '，按「＋ 上傳」新增' : '') }));
     }
-    more.addEventListener('click', () => { showAll = !showAll; drawDocs(); });
     drawDocs();
     grid.appendChild(el('article', { class: 'card' }, [
       el('h2', { text: '技術文件' }),
-      el('p', { class: 'muted small', text: '規格書 · 說明書 · 標案規格 · 認證' }),
-      chips, list, more
+      el('p', { class: 'muted small', text: '規格書 · 說明書 · 標案規格 · 認證 · 教育訓練' }),
+      catChips, chips, list,
+      el('div', { class: 'doc-act' }, [
+        el('a', { class: 'btn btn-outline', href: '#docs', text: '全部文件（' + D.docs.length + '）' }),
+        canDoc ? el('a', { class: 'btn btn-primary', href: '#docs/new', text: '＋ 上傳' }) : null
+      ])
     ]));
 
     // 停產資訊
@@ -863,7 +878,7 @@
         return rw;
       }))));
     if (docs.length) box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label', text: '技術文件' })].concat(
-      docs.map((r) => resRow(r.it.name, [r.it.brand, r.it.type].filter(Boolean).join(' · '), '', safeUrl(r.it.url), raw, r.m.fuzzy)))));
+      docs.map((r) => resRow(r.it.name, [r.it.cat, r.it.brand, r.it.type].filter(Boolean).join(' · '), '', r.it.kind === 'link' ? safeUrl(r.it.url) : '#docs/' + encodeURIComponent(r.it.id), raw, r.m.fuzzy)))));
     if (tools.length) box.appendChild(el('div', { class: 'rows' }, [el('div', { class: 'label', text: '工具' })].concat(
       tools.map((r) => resRow(r.it.name, safeUrl(r.it.url) ? '開啟' : '尚未上線', '', safeUrl(r.it.url), raw, r.m.fuzzy)))));
     if (D.canCustomer) {
@@ -1047,7 +1062,7 @@
     lastHash = location.hash;
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
-    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && (D.me.role === '管理者' || D.me.canApprove) ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : h[0] === 'receiving' && has('receiving') ? 'receiving' : '';
+    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && (D.me.role === '管理者' || D.me.canApprove) ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : h[0] === 'receiving' && has('receiving') ? 'receiving' : h[0] === 'docs' && has('core') ? 'docs' : '';
     $('home').hidden = !!view;
     $('view-samples').hidden = view !== 'samples';
     $('view-orders').hidden = view !== 'orders';
@@ -1058,6 +1073,9 @@
     $('view-worklog').hidden = view !== 'worklog';
     $('view-receivables').hidden = view !== 'receivables';
     $('view-receiving').hidden = view !== 'receiving';
+    $('view-docs').hidden = view !== 'docs';
+    if (view !== 'docs' && window.GDDocs) window.GDDocs.close();
+    if (view === 'docs') window.GDDocs.open($('view-docs'), h[1]);
     if (view !== 'receiving' && window.GDRecv) window.GDRecv.close();
     if (view === 'receiving') window.GDRecv.open($('view-receiving'), h[1]);
     if (view !== 'worklog' && window.GDWorklog) window.GDWorklog.close();
