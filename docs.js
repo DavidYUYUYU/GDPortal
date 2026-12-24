@@ -1,4 +1,4 @@
-/* GD 業務總入口 — 技術文件／教育訓練 v1.11.0
+/* GD 業務總入口 — 技術文件／教育訓練 v1.12.0（浮水印、臨時公開連結）
  * #docs 文件中心（分類、品牌、搜尋）；#docs/<編號> 看文件；#docs/new 上傳
  * PDF 用 lib/pdf.min.js 在網頁裡一頁一頁畫（用到才載入）；檔案內容透過後端拿（登入才看得到，不是公開連結）。
  * 教育訓練：記錄讀到第幾頁、按「我讀完了」；必修的管理者看得到誰還沒讀。
@@ -13,6 +13,13 @@
   const DEF = { on: true, dark: '#000000', nav: '#000000', accent: '#B2FF33', gray: '#F2F2F2', square: true };
   function theme(node) { const bt = ((X().site() || {}).card || {}).bt || {}; X().applyBt(node, Object.assign({}, DEF, bt.Shure || {})); node.classList.add('bt', 'sv-bt', 'dc'); }
   const typeLabel = (d) => d.kind === 'article' ? '文章' : d.kind === 'link' ? '連結' : d.type === '圖片' ? '圖片' : d.cat === '教育訓練' ? '簡報' : 'PDF';
+
+  /** 公司內部看文件也印浮水印：自己的名字＋email＋時間（截圖外流看得出是誰） */
+  function wmOpt(seed) {
+    const me = X().me() || {};
+    const t = new Date(), p = (n) => String(n).padStart(2, '0');
+    return { text: (me.name || '') + ' ' + (me.email || '') + ' ' + (t.getMonth() + 1) + '/' + p(t.getDate()) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes()), code: me.email || 'GD', seed: seed };
+  }
 
   async function loadList(force) {
     if (L && !force) return L;
@@ -98,6 +105,8 @@
       d.desc ? el('p', { class: 'small', text: d.desc }) : null,
       L.canEdit ? el('div', { class: 'cust-act' }, [el('button', { class: 'copy', text: '修改', onclick: () => editor(d) }),
         el('button', { class: 'copy', text: '刪除', onclick: () => del(d) })]) : null,
+      L.canShare && d.kind !== 'link' ? el('button', { class: 'btn btn-outline', text: '🔗 臨時公開連結', onclick: () => shareDialog(d) }) : null,
+      L.canShare ? el('button', { class: 'copy', text: '🔍 查截圖來源', onclick: () => traceDialog() }) : null,
       L.canEdit && (d.req || d.cat === '教育訓練') ? readersBox(d) : null
     ]);
     const main = el('div', { class: 'dc-main' });
@@ -107,19 +116,37 @@
       catch (e) { X().toast(e.message); }
     });
     paint([header(d.name, true), el('div', { class: 'dc-view' }, [main, side])]);
+    if (d.kind !== 'link' && window.GDWM) { main.classList.add('wm-stage'); window.GDWM.protect(); }
     if (d.kind === 'link') {
       main.appendChild(el('div', { class: 'sv-hit' }, [el('b', { text: '這份文件是外部連結' }), d.url ? el('a', { class: 'btn btn-primary', href: d.url, target: '_blank', rel: 'noopener noreferrer', text: '打開連結' }) : null]));
     } else if (d.kind === 'article') {
       await article(main, d);
       main.appendChild(doneBtn);
     } else if (d.mime && /^image\//.test(d.mime)) {
-      const img = el('img', { class: 'dc-img', alt: d.name });
-      main.appendChild(img);
-      try { const f = await getFile(d.id); img.src = 'data:' + f.mime + ';base64,' + toB64(f.bytes); } catch (e) { main.appendChild(el('p', { class: 'warn', text: '讀不到圖片：' + e.message })); }
+      const cvs = el('canvas', { class: 'dc-img', role: 'img', 'aria-label': d.name });
+      main.appendChild(cvs);
+      try { const f = await getFile(d.id); await wmImage(cvs, 'data:' + f.mime + ';base64,' + toB64(f.bytes), wmOpt(1)); } catch (e) { main.appendChild(el('p', { class: 'warn', text: '讀不到圖片：' + e.message })); }
       main.appendChild(doneBtn);
     } else {
       await pdf(main, d, mine, doneBtn);
     }
+  }
+
+  /** 圖片畫到畫布上再蓋浮水印（不給原圖） */
+  function wmImage(cvs, src, opt) {
+    return new Promise((ok, bad) => {
+      const im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, 1800 / im.naturalWidth);
+        cvs.width = Math.round(im.naturalWidth * k); cvs.height = Math.round(im.naturalHeight * k);
+        const ctx = cvs.getContext('2d');
+        ctx.drawImage(im, 0, 0, cvs.width, cvs.height);
+        if (window.GDWM) window.GDWM.draw(ctx, cvs.width, cvs.height, opt);
+        ok();
+      };
+      im.onerror = () => bad(new Error('圖片格式不支援'));
+      im.src = src;
+    });
   }
 
   function readersBox(d) {
@@ -198,11 +225,12 @@
           // 一般：跟畫面一樣寬；全螢幕：整頁塞進螢幕（不切掉）
           const tgt = fs ? fs.cv : cv;
           const fit = fs ? Math.min(fs.ov.clientWidth / v1.width, (fs.ov.clientHeight - 6) / v1.height) : (stage.clientWidth || 800) / v1.width;
-          const vp = pg.getViewport({ scale: Math.min(5, fit * dpr) });
+          const vp = pg.getViewport({ scale: window.GDWM ? window.GDWM.capScale(Math.min(5, fit * dpr), v1.width) : Math.min(5, fit * dpr) });
           tgt.width = Math.round(vp.width); tgt.height = Math.round(vp.height);
           tgt.style.width = Math.round(vp.width / dpr) + 'px'; tgt.style.height = Math.round(vp.height / dpr) + 'px';
           if (!fs) { cv.style.width = '100%'; cv.style.height = 'auto'; }
           await pg.render({ canvasContext: tgt.getContext('2d'), viewport: vp }).promise;
+          if (window.GDWM) window.GDWM.draw(tgt.getContext('2d'), tgt.width, tgt.height, wmOpt(p));
           page = p;
           pn.textContent = p + ' / ' + N; jump.value = String(p);
           if (fs) { fs.pn.textContent = p + ' / ' + N; fs.pg.style.width = (p / N * 100) + '%'; fs.prev.disabled = p <= 1; fs.next.disabled = p >= N; }
@@ -232,7 +260,7 @@
       const fx = el('button', { type: 'button', text: '✕ 離開全螢幕（Esc）' });
       const fpg = el('i');
       const zl = el('div', { class: 'dc-fs-z l', role: 'button', tabindex: '0', 'aria-label': '上一頁' }), zr = el('div', { class: 'dc-fs-z r', role: 'button', tabindex: '0', 'aria-label': '下一頁' });
-      const ov = el('div', { class: 'dc-fs', role: 'dialog', 'aria-modal': 'true', 'aria-label': d.name + ' 全螢幕' }, [
+      const ov = el('div', { class: 'dc-fs wm-stage', role: 'dialog', 'aria-modal': 'true', 'aria-label': d.name + ' 全螢幕' }, [
         fcv, zl, zr, el('div', { class: 'dc-fs-pg' }, [fpg]), el('div', { class: 'dc-fs-bar' }, [fprev, fpn, fnext, fx])]);
       document.body.appendChild(ov);
       document.body.classList.add('dc-fs-on');
@@ -283,8 +311,9 @@
   /** 文章：像部落格一樣往下讀；圖片從後端拿；影片、連結開新分頁（網頁安全設定不允許內嵌其他網站） */
   async function article(main, d) {
     const el = X().el;
-    const art = el('article', { class: 'dc-art' });
+    const art = el('article', { class: 'dc-art wm-art' });
     main.appendChild(art);
+    if (window.GDWM) { const ov = el('div', { class: 'wm-over', 'aria-hidden': 'true' }); ov.style.backgroundImage = 'url(' + window.GDWM.tile(wmOpt(9)) + ')'; art.appendChild(ov); }
     art.appendChild(el('small', { class: 'muted', text: [d.cat, d.brand, d.by, d.date].filter(Boolean).join('・') }));
     art.appendChild(el('h2', { text: d.name }));
     for (const b of d.blocks || []) {
@@ -293,9 +322,10 @@
       else if (b.t === 'img') {
         const fig = el('figure', {}, [el('div', { class: 'dc-imgph', text: '圖片載入中…' }), b.cap ? el('figcaption', { class: 'small muted', text: b.cap }) : null]);
         art.appendChild(fig);
-        X().api('docs.file', { id: d.id, img: b.f }, { silent: true }).then((r) => {
-          const img = el('img', { class: 'dc-img', alt: b.cap || '', src: 'data:' + r.mime + ';base64,' + r.b64 });
-          fig.firstChild.replaceWith(img);
+        X().api('docs.file', { id: d.id, img: b.f }, { silent: true }).then(async (r) => {
+          const cvs = el('canvas', { class: 'dc-img', role: 'img', 'aria-label': b.cap || '圖片' });
+          await wmImage(cvs, 'data:' + r.mime + ';base64,' + r.b64, wmOpt(b.f.length));
+          fig.firstChild.replaceWith(cvs);
         }).catch(() => { fig.firstChild.textContent = '圖片讀不到'; });
       } else if (b.t === 'video' || b.t === 'link') {
         const yt = /youtu\.?be/.test(b.url);
@@ -305,6 +335,131 @@
         ]));
       }
     }
+  }
+
+  /* ---------- 臨時公開連結（只有管理者） ---------- */
+
+  function modal(title, kids) {
+    const el = X().el;
+    const close = () => bg.remove();
+    const bg = el('div', { class: 'drawer-bg', onclick: (e) => { if (e.target === bg) close(); } }, [
+      el('div', { class: 'modal dc-share', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, [
+        el('div', { class: 'drawer-head' }, [el('h2', { text: title }), el('button', { class: 'icon-btn', text: '✕', 'aria-label': '關閉', onclick: close })])
+      ].concat(kids))]);
+    document.body.appendChild(bg);
+    bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    return { bg: bg, close: close, body: bg.firstChild };
+  }
+  function leftText(ms) {
+    if (ms <= 0) return '已過期';
+    const h = Math.floor(ms / 3600000);
+    return h >= 24 ? '剩 ' + Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小時' : '剩 ' + h + ' 小時 ' + Math.floor(ms % 3600000 / 60000) + ' 分';
+  }
+  function shareUrl(token) {
+    const base = location.href.split('#')[0].split('?')[0].replace(/[^/]*$/, '');
+    return base + 'share.html#t=' + token;
+  }
+
+  function shareDialog(d) {
+    const el = X().el;
+    let days = 3;
+    const chips = [1, 3, 7].map((n) => el('button', { type: 'button', class: 'chip' + (n === days ? ' on' : ''), text: n + ' 天', 'aria-pressed': String(n === days) }));
+    chips.forEach((c, i) => c.addEventListener('click', () => { days = [1, 3, 7][i]; chips.forEach((x, j) => { x.classList.toggle('on', i === j); x.setAttribute('aria-pressed', String(i === j)); }); }));
+    const pw = el('input', { type: 'text', inputmode: 'numeric', maxlength: '8', value: String(Math.floor(1000 + Math.random() * 9000)), 'aria-label': '密碼' });
+    const regen = el('button', { type: 'button', class: 'copy', text: '重產', onclick: () => { pw.value = String(Math.floor(1000 + Math.random() * 9000)); } });
+    const make = el('button', { type: 'button', class: 'btn btn-primary', text: '產生連結' });
+    const out = el('div', { class: 'dc-share-out' });
+    const list = el('div', { class: 'dc-share-list' }, [el('p', { class: 'small muted', text: '讀取已發出的連結…' })]);
+    modal('🔗 臨時公開連結', [
+      el('p', { class: 'small muted', text: d.name }),
+      el('p', { class: 'small warn', text: '拿到連結＋密碼的人不用登入就能線上看（不能下載）。每頁都會印上對方輸入的名稱和識別碼。' }),
+      el('div', { class: 'field' }, [el('label', { text: '有效期限' }), el('div', { class: 'chips' }, chips)]),
+      el('div', { class: 'field' }, [el('label', { text: '密碼（4～8 位數字）' }), el('div', { class: 'dc-share-pw' }, [pw, regen])]),
+      make, out,
+      el('h3', { text: '已發出的連結' }), list
+    ]);
+    async function loadList() {
+      try {
+        const rows = await X().api('docs.shareList', { id: d.id }, { silent: true });
+        list.textContent = '';
+        if (!rows.length) { list.appendChild(el('p', { class: 'small muted', text: '還沒有發過連結' })); return; }
+        rows.forEach((s) => {
+          const act = s.state === '有效' ? el('button', { class: 'copy danger', text: '撤銷', onclick: async () => {
+            if (!confirmBox('撤銷後這個連結馬上不能看，確定嗎？')) return;
+            try { await X().api('docs.shareRevoke', { sid: s.id }); X().toast('已撤銷'); loadList(); } catch (e) { X().toast(e.message); }
+          } }) : el('span', { class: 'small muted', text: s.state });
+          const logs = el('div', { class: 'dc-share-logs' }, s.logs.length ? s.logs.map((g) =>
+            el('div', { class: 'small' }, [el('b', { text: g.name }), el('span', { class: 'muted', text: '　' + g.code + '・' + g.at + '・看到 ' + g.page + (g.pages ? '／' + g.pages : '') + ' 頁' })])) : [el('div', { class: 'small muted', text: '還沒有人打開' })]);
+          list.appendChild(el('div', { class: 'dc-share-row' + (s.state === '有效' ? '' : ' off') }, [
+            el('div', { class: 'dc-share-top' }, [el('span', { text: (s.state === '有效' ? leftText(s.left) : s.at + ' 發出') + '・開啟 ' + s.opens + ' 次・密碼 ' + s.pw }), act]),
+            logs]));
+        });
+      } catch (e) { list.textContent = ''; list.appendChild(el('p', { class: 'warn', text: e.message })); }
+    }
+    make.addEventListener('click', async () => {
+      if (!/^\d{4,8}$/.test(pw.value.trim())) { X().toast('密碼請用 4～8 位數字'); pw.focus(); return; }
+      make.disabled = true;
+      try {
+        const r = await X().api('docs.shareCreate', { id: d.id, days: days, pw: pw.value.trim() });
+        const url = shareUrl(r.token);
+        const msg = d.name + '\n' + url + '\n密碼：' + r.pw + '\n（' + r.expires + ' 前有效，只能線上觀看）';
+        const ta = el('textarea', { class: 'dc-share-ta', readonly: 'readonly', rows: '4', 'aria-label': '連結和密碼' });
+        ta.value = msg;
+        const cp = el('button', { type: 'button', class: 'btn btn-primary', text: '📋 複製連結＋密碼', onclick: () => {
+          navigator.clipboard.writeText(msg).then(() => X().toast('已複製，可以直接貼到 LINE'), () => { ta.select(); X().toast('請手動複製'); });
+        } });
+        out.textContent = '';
+        out.appendChild(el('p', { class: 'small', text: '✓ 已產生。這個連結只會顯示這一次（系統只存加密後的碼），請現在複製。' }));
+        out.appendChild(ta); out.appendChild(cp);
+        loadList();
+      } catch (e) { X().toast(e.message); }
+      finally { make.disabled = false; }
+    });
+    loadList();
+  }
+  function confirmBox(t) { return window.confirm(t); }
+
+  /** 查截圖來源：丟截圖進來 → 拉高對比讓隱藏識別碼浮出來 → 輸入識別碼查是誰 */
+  function traceDialog() {
+    const el = X().el;
+    const file = el('input', { type: 'file', accept: 'image/*', 'aria-label': '選截圖' });
+    const view = el('div', { class: 'dc-trace-view' });
+    const code = el('input', { type: 'text', maxlength: '4', placeholder: '例：K7QA', 'aria-label': '識別碼' });
+    const go = el('button', { type: 'button', class: 'btn btn-primary', text: '查詢' });
+    const res = el('div', { class: 'dc-trace-res', 'aria-live': 'polite' });
+    modal('🔍 查截圖來源', [
+      el('p', { class: 'small muted', text: '1. 選外流的截圖 → 會把很淡的地方拉高對比，畫面上會浮出重複的 4 碼小字（就是識別碼）。看得到的浮水印被 AI 洗掉，通常這層還在。' }),
+      el('p', { class: 'small muted', text: '2. 輸入看到的識別碼查詢。公司同事看文件的浮水印是 email，直接就看得出是誰。' }),
+      file, view,
+      el('div', { class: 'dc-share-pw' }, [code, go]), res
+    ]);
+    file.addEventListener('change', () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        const im = new Image();
+        im.onload = () => {
+          const c = window.GDWM.reveal(im);
+          c.className = 'dc-trace-cv';
+          view.textContent = '';
+          view.appendChild(el('small', { class: 'muted', text: '對比拉高後（可以點開看大圖、放大找小字）：' }));
+          view.appendChild(c);
+          c.addEventListener('click', () => { const w = window.open(); if (w) { const i = w.document.createElement('img'); i.src = c.toDataURL('image/png'); i.style.maxWidth = 'none'; w.document.body.appendChild(i); } });
+        };
+        im.src = rd.result;
+      };
+      rd.readAsDataURL(f);
+    });
+    go.addEventListener('click', async () => {
+      res.textContent = '';
+      try {
+        const rows = await X().api('docs.shareTrace', { code: code.value });
+        if (!rows.length) { res.appendChild(el('p', { class: 'small muted', text: '查不到這個識別碼（可能看錯字，識別碼不會有 0、O、1、I、L、2、Z、5、S、6、B、8）' })); return; }
+        rows.forEach((g) => res.appendChild(el('div', { class: 'dc-share-row' }, [el('b', { text: g.name }),
+          el('div', { class: 'small muted', text: g.doc + '・' + g.at + ' 開啟・看到 ' + g.page + (g.pages ? '／' + g.pages : '') + ' 頁・最後 ' + g.last })])));
+      } catch (e) { res.appendChild(el('p', { class: 'warn', text: e.message })); }
+    });
   }
 
   async function del(d) {
@@ -473,10 +628,11 @@
     open(container, sub) {
       box = container;
       if (viewer) { viewer.stop(); viewer = null; }
+      if (window.GDWM) window.GDWM.unprotect();
       box.classList.remove('dc-full');
       sub = sub ? decodeURIComponent(sub) : '';
       if (!sub) center(); else if (sub === 'new' || sub === 'training') editor(null); else view(sub);
     },
-    close() { if (viewer) { viewer.stop(); viewer = null; } if (box) box.classList.remove('dc-full'); }
+    close() { if (viewer) { viewer.stop(); viewer = null; } if (window.GDWM) window.GDWM.unprotect(); if (box) box.classList.remove('dc-full'); }
   };
 })();

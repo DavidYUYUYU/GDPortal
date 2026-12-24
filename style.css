@@ -828,3 +828,28 @@ table.oitems tr.diff td{color:#92400E;font-weight:600}
 .dc-fs.idle{cursor:none}
 body.dc-fs-on{overflow:hidden}
 @media (prefers-reduced-motion:reduce){.dc-fs-bar,.dc-fs-pg i{transition:none}}
+/* v1.12.0 浮水印、防截圖、臨時公開連結 */
+.wm-stage,.wm-stage *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.wm-stage canvas{-webkit-user-drag:none}
+body.wm-hide .wm-stage{filter:blur(24px)}
+body.wm-hide::after{content:"畫面已暫停，點一下繼續觀看";position:fixed;inset:0;z-index:3000;display:flex;align-items:center;justify-content:center;color:#fff;font-size:17px;background:rgba(0,0,0,.45)}
+@media print{body.wm-on{display:none!important}}
+.wm-art{position:relative;overflow:hidden}
+.wm-over{position:absolute;inset:0;pointer-events:none;background-repeat:repeat;z-index:5}
+canvas.dc-img{max-width:100%;height:auto;display:block}
+.dc-share .chips{display:flex;gap:6px;flex-wrap:wrap}
+.dc-share .chip{height:36px;padding:0 14px;border:1px solid #bbb;background:#fff;cursor:pointer;font-size:14px}
+.dc-share .chip.on{border:2px solid #000;background:#000!important;color:#fff!important;font-weight:700}
+.dc-share-pw{display:flex;gap:8px;align-items:center}
+.dc-share-pw input{flex:1;min-width:0;height:40px;font-size:16px;letter-spacing:2px}
+.dc-share-out{display:flex;flex-direction:column;gap:8px}
+.dc-share-out:empty{display:none}
+.dc-share-ta{width:100%;font-size:13px;padding:8px;resize:vertical}
+.dc-share h3{font-size:15px;margin:8px 0 0}
+.dc-share-row{border-top:1px solid #e5e5e5;padding:8px 0;display:flex;flex-direction:column;gap:4px}
+.dc-share-row.off{opacity:.6}
+.dc-share-top{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px}
+.dc-share-logs{padding-left:10px;display:flex;flex-direction:column;gap:2px}
+.copy.danger{color:#B3261E;border-color:#E3A6A1}
+.dc-trace-view canvas{max-width:100%;height:auto;border:1px solid #ddd;cursor:zoom-in}
+.dc-trace-res{display:flex;flex-direction:column}
