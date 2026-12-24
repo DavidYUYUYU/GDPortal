@@ -1,5 +1,5 @@
 /* GD 業務總入口 — 臨時公開連結頁 v1.12.0
- * share.html#t=<連結碼>：輸入名稱＋密碼＋勾選同意 → 線上看（不能下載）。
+ * https://<組織>.github.io/#<22 碼連結碼>（舊格式 share.html#t=<48 碼> 也能開）：輸入名稱＋密碼＋勾選同意 → 線上看（不能下載）。
  * 連結碼放在 # 後面：不會出現在伺服器紀錄或傳給其他網站。
  * 每頁都畫上「名稱＋識別碼＋時間」浮水印（wm.js），識別碼對應後端的觀看紀錄。
  */
@@ -46,19 +46,13 @@
     if (window.GDWM) window.GDWM.unprotect();
     S = null;
     $('sh-left').textContent = '';
-    paint([el('div', { class: 'sh-card sh-dead' }, [el('b', { text: msg || '連結已失效' }), el('p', { class: 'sh-muted', text: '這個連結已經過期或被撤銷，如果還需要觀看，請聯絡提供連結給您的 GD audio 人員。' })])]);
+    paint([el('div', { class: 'sh-card sh-dead' }, [el('b', { text: msg || '連結已失效' }), el('p', { class: 'sh-muted', text: '這個連結已經過期或被撤銷，如果還需要觀看，請聯絡提供連結給您的 GDAUDIO 人員。' })])]);
   }
 
   /* ---------- 入口：名稱＋密碼＋同意 ---------- */
   async function start() {
-    token = (location.hash.match(/t=([0-9a-f]{48})/) || [])[1] || '';
+    token = (location.hash.match(/^#(?:t=)?([0-9A-Za-z]{22}|[0-9a-f]{48})$/) || [])[1] || '';
     if (!CFG.API_URL || !token) { dead('連結不完整'); return; }
-    call('site.public').then((s) => {
-      if (!s) return;
-      const b = $('sh-brand'); b.textContent = '';
-      if (s.logo && /^data:image\/|^https:\/\//.test(s.logo)) b.appendChild(el('img', { src: s.logo, alt: '' }));
-      b.appendChild(document.createTextNode(s.name || 'GD audio'));
-    }).catch(() => {});
     let info;
     try { info = await call('share.info', { t: token }); } catch (e) { paint([el('div', { class: 'sh-card' }, [el('p', { class: 'sh-err', text: '暫時連不上：' + e.message })])]); return; }
     if (!info.valid) { dead(); return; }
@@ -95,7 +89,7 @@
     [name, pw, agree].forEach((i) => i.addEventListener('input', () => { err.textContent = ''; }));
     paint([el('div', { class: 'sh-card' }, [
       el('h1', { text: info.name }),
-      el('p', { class: 'sh-muted', text: 'GD audio 提供・' + info.expires + ' 前有效・只能線上觀看' }),
+      el('p', { class: 'sh-muted', text: 'GDAUDIO Academy 提供・' + info.expires + ' 前有效・只能線上觀看' }),
       el('label', { for: 'sh-name', text: '您的名稱（公司／姓名）' }), name,
       el('label', { for: 'sh-pw', text: '密碼' }), pw,
       el('label', { class: 'sh-agree', for: 'sh-agree' }, [agree, el('span', { text: '我了解：畫面上會印出我的名稱與識別碼，本文件僅供觀看，截圖、翻拍或外流皆可追查到我。' })]),
@@ -141,7 +135,7 @@
   async function view() {
     window.GDWM.protect();
     const head = el('div', { class: 'sh-head' }, [el('h1', { text: S.name }), el('span', { class: 'sh-muted', text: '觀看者：' + S.viewer })]);
-    const note = el('p', { class: 'sh-note', text: '本文件由 GD audio 提供，僅供線上觀看。畫面含觀看者名稱與識別碼，到期後無法開啟。' });
+    const note = el('p', { class: 'sh-note', text: '本文件由 GDAUDIO Academy 提供，僅供線上觀看。畫面含觀看者名稱與識別碼，到期後無法開啟。' });
     if (S.kind === 'article') return article(head, note);
     if (S.mime && /^image\//.test(S.mime)) {
       const stage = el('div', { class: 'sh-stage wm-stage' });

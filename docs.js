@@ -355,9 +355,25 @@
     const h = Math.floor(ms / 3600000);
     return h >= 24 ? '剩 ' + Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小時' : '剩 ' + h + ' 小時 ' + Math.floor(ms % 3600000 / 60000) + ' 分';
   }
-  function shareUrl(token) {
-    const base = location.href.split('#')[0].split('?')[0].replace(/[^/]*$/, '');
-    return base + 'share.html#t=' + token;
+  /** 有設定獨立網址（GitHub 組織）就用它：https://gd-audio-docs.github.io/#<碼>；沒設定才用總入口自己的 share.html */
+  function shareUrl(token, base) {
+    if (base) return base + '#' + token;
+    return location.href.split('#')[0].split('?')[0].replace(/[^/]*$/, '') + 'share.html#' + token;
+  }
+  function baseRow() {
+    const el = X().el;
+    const txt = el('span', { class: 'small' });
+    const show = () => {
+      txt.textContent = L.shareBase ? '連結網址：' + L.shareBase.replace(/^https:\/\//, '') : '連結網址：還沒設定獨立網址（目前會顯示總入口的網址）';
+      txt.className = 'small' + (L.shareBase ? ' muted' : ' warn');
+    };
+    show();
+    const edit = el('button', { type: 'button', class: 'copy', text: '設定', onclick: async () => {
+      const v = window.prompt('分享頁網址（GitHub 組織的網址，例：https://gd-audio-docs.github.io/）\n留空＝改回用總入口的網址', L.shareBase || 'https://gd-audio-docs.github.io/');
+      if (v === null) return;
+      try { const r = await X().api('docs.shareBase', { base: v }); L.shareBase = r.base; show(); X().toast('已儲存，之後產生的連結會用這個網址'); } catch (e) { X().toast(e.message); }
+    } });
+    return el('div', { class: 'dc-share-top' }, [txt, edit]);
   }
 
   function shareDialog(d) {
@@ -373,6 +389,7 @@
     modal('🔗 臨時公開連結', [
       el('p', { class: 'small muted', text: d.name }),
       el('p', { class: 'small warn', text: '拿到連結＋密碼的人不用登入就能線上看（不能下載）。每頁都會印上對方輸入的名稱和識別碼。' }),
+      baseRow(),
       el('div', { class: 'field' }, [el('label', { text: '有效期限' }), el('div', { class: 'chips' }, chips)]),
       el('div', { class: 'field' }, [el('label', { text: '密碼（4～8 位數字）' }), el('div', { class: 'dc-share-pw' }, [pw, regen])]),
       make, out,
@@ -401,7 +418,7 @@
       make.disabled = true;
       try {
         const r = await X().api('docs.shareCreate', { id: d.id, days: days, pw: pw.value.trim() });
-        const url = shareUrl(r.token);
+        const url = shareUrl(r.token, r.base);
         const msg = d.name + '\n' + url + '\n密碼：' + r.pw + '\n（' + r.expires + ' 前有效，只能線上觀看）';
         const ta = el('textarea', { class: 'dc-share-ta', readonly: 'readonly', rows: '4', 'aria-label': '連結和密碼' });
         ta.value = msg;

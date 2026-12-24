@@ -2,8 +2,14 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:#F2F2F2;color:#111;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;-webkit-text-size-adjust:100%}
 .sh-top{background:#000;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 16px;font-size:14px}
-.sh-brand{font-weight:700;letter-spacing:.5px;display:flex;align-items:center;gap:8px}
-.sh-brand img{height:26px;width:auto}
+@font-face{font-family:"GDMont";src:url(lib/fonts/montserrat-latin-800-normal.woff2) format("woff2");font-weight:800;font-display:swap}
+@font-face{font-family:"GDMont";src:url(lib/fonts/montserrat-latin-300-normal.woff2) format("woff2");font-weight:300;font-display:swap}
+.sh-top{padding:12px 18px}
+.sh-brand{display:flex;align-items:center;gap:10px}
+.sh-bar{width:5px;height:34px;background:#B2FF33;flex:none}
+.sh-wm{font-family:"GDMont","Montserrat",Arial,sans-serif;color:#fff;line-height:1.05;display:flex;flex-direction:column}
+.sh-wm b{font-weight:800;font-size:19px;letter-spacing:3px}
+.sh-wm i{font-style:normal;font-weight:300;font-size:12px;letter-spacing:6.5px;color:#B2FF33}
 .sh-left{color:#B2FF33;font-size:13px;white-space:nowrap}
 .sh-main{max-width:980px;margin:0 auto;padding:18px 14px 40px}
 .sh-muted{color:#666;font-size:14px}
