@@ -81,6 +81,7 @@
         view();
       } catch (e) {
         if (/失效/.test(e.message)) { dead(); return; }
+        if (/鎖|太多次/.test(e.message)) { btn.disabled = true; btn.textContent = '請 10 分鐘後再試'; err.textContent = e.message; return; }
         err.textContent = e.message; btn.disabled = false; btn.textContent = '開始觀看';
       }
     };

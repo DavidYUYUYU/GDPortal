@@ -853,3 +853,7 @@ canvas.dc-img{max-width:100%;height:auto;display:block}
 .copy.danger{color:#B3261E;border-color:#E3A6A1}
 .dc-trace-view canvas{max-width:100%;height:auto;border:1px solid #ddd;cursor:zoom-in}
 .dc-trace-res{display:flex;flex-direction:column}
+.dc-share-names{background:#FFF4D6;color:#7A5300;padding:4px 6px}
+.dc-share-blocked{color:#B3261E}
+#dc-share-names{resize:vertical;min-height:62px}
+.dc-share>*{flex-shrink:0}

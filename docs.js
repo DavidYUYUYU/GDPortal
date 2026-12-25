@@ -383,6 +383,7 @@
     chips.forEach((c, i) => c.addEventListener('click', () => { days = [1, 3, 7][i]; chips.forEach((x, j) => { x.classList.toggle('on', i === j); x.setAttribute('aria-pressed', String(i === j)); }); }));
     const pw = el('input', { type: 'text', inputmode: 'numeric', maxlength: '8', value: String(Math.floor(1000 + Math.random() * 9000)), 'aria-label': '密碼' });
     const regen = el('button', { type: 'button', class: 'copy', text: '重產', onclick: () => { pw.value = String(Math.floor(1000 + Math.random() * 9000)); } });
+    const names = el('textarea', { rows: '3', id: 'dc-share-names', class: 'dc-share-ta dc-share-names-in', placeholder: '例：\nXX音響 王小明\nYY科技 陳美華', 'aria-describedby': 'dc-share-names-hint' });
     const make = el('button', { type: 'button', class: 'btn btn-primary', text: '產生連結' });
     const out = el('div', { class: 'dc-share-out' });
     const list = el('div', { class: 'dc-share-list' }, [el('p', { class: 'small muted', text: '讀取已發出的連結…' })]);
@@ -392,6 +393,8 @@
       baseRow(),
       el('div', { class: 'field' }, [el('label', { text: '有效期限' }), el('div', { class: 'chips' }, chips)]),
       el('div', { class: 'field' }, [el('label', { text: '密碼（4～8 位數字）' }), el('div', { class: 'dc-share-pw' }, [pw, regen])]),
+      el('div', { class: 'field' }, [el('label', { for: 'dc-share-names', text: '限定觀看者名稱（選填，一行一個）' }), names,
+        el('small', { id: 'dc-share-names-hint', class: 'muted', text: '空白＝任何名稱都能進；有填的話，對方要輸入其中一個名稱才能看（比對會忽略空白、全形半形、大小寫）' })]),
       make, out,
       el('h3', { text: '已發出的連結' }), list
     ]);
@@ -405,10 +408,12 @@
             if (!confirmBox('撤銷後這個連結馬上不能看，確定嗎？')) return;
             try { await X().api('docs.shareRevoke', { sid: s.id }); X().toast('已撤銷'); loadList(); } catch (e) { X().toast(e.message); }
           } }) : el('span', { class: 'small muted', text: s.state });
-          const logs = el('div', { class: 'dc-share-logs' }, s.logs.length ? s.logs.map((g) =>
-            el('div', { class: 'small' }, [el('b', { text: g.name }), el('span', { class: 'muted', text: '　' + g.code + '・' + g.at + '・看到 ' + g.page + (g.pages ? '／' + g.pages : '') + ' 頁' })])) : [el('div', { class: 'small muted', text: '還沒有人打開' })]);
+          const logs = el('div', { class: 'dc-share-logs' }, s.logs.length ? s.logs.map((g) => g.blocked
+            ? el('div', { class: 'small dc-share-blocked', text: '✕ 被擋：「' + g.name + '」' + g.at })
+            : el('div', { class: 'small' }, [el('b', { text: g.name }), el('span', { class: 'muted', text: '　' + g.code + '・' + g.at + '・看到 ' + g.page + (g.pages ? '／' + g.pages : '') + ' 頁' })])) : [el('div', { class: 'small muted', text: '還沒有人打開' })]);
           list.appendChild(el('div', { class: 'dc-share-row' + (s.state === '有效' ? '' : ' off') }, [
             el('div', { class: 'dc-share-top' }, [el('span', { text: (s.state === '有效' ? leftText(s.left) : s.at + ' 發出') + '・開啟 ' + s.opens + ' 次・密碼 ' + s.pw }), act]),
+            s.names && s.names.length ? el('div', { class: 'small dc-share-names', text: '限定：' + s.names.join('、') }) : null,
             logs]));
         });
       } catch (e) { list.textContent = ''; list.appendChild(el('p', { class: 'warn', text: e.message })); }
@@ -417,9 +422,10 @@
       if (!/^\d{4,8}$/.test(pw.value.trim())) { X().toast('密碼請用 4～8 位數字'); pw.focus(); return; }
       make.disabled = true;
       try {
-        const r = await X().api('docs.shareCreate', { id: d.id, days: days, pw: pw.value.trim() });
+        const r = await X().api('docs.shareCreate', { id: d.id, days: days, pw: pw.value.trim(), names: names.value });
         const url = shareUrl(r.token, r.base);
-        const msg = d.name + '\n' + url + '\n密碼：' + r.pw + '\n（' + r.expires + ' 前有效，只能線上觀看）';
+        const who = r.names && r.names.length ? '\n請輸入名稱：' + (r.names.length === 1 ? r.names[0] : '您的公司＋姓名') : '';
+        const msg = d.name + '\n' + url + '\n密碼：' + r.pw + who + '\n（' + r.expires + ' 前有效，只能線上觀看）';
         const ta = el('textarea', { class: 'dc-share-ta', readonly: 'readonly', rows: '4', 'aria-label': '連結和密碼' });
         ta.value = msg;
         const cp = el('button', { type: 'button', class: 'btn btn-primary', text: '📋 複製連結＋密碼', onclick: () => {
