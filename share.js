@@ -99,7 +99,7 @@
   }
 
   /* ---------- 觀看 ---------- */
-  function wm(seed) { return { text: S.viewer + ' ' + S.at, code: S.code, seed: seed }; }
+  function wm(seed) { return { text: S.viewer, code: S.code, time: String(S.at || '').replace(/^\d{4}\//, '').replace(/^0/, ''), seed: seed }; }
   function b64ToU8(s) { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
   async function fetchFile(extra, onProg) {
     const parts = [];
@@ -171,24 +171,40 @@
 
   async function pdf(head, note) {
     const stage = el('div', { class: 'sh-stage wm-stage' });
-    const cv = el('canvas', { role: 'img', 'aria-label': S.name });
+    const cv = el('canvas', { role: 'img', 'aria-label': S.name, class: 'sh-hide' });
+    // 載入中：白色頁面（投影片比例）＋正中央的進度圈
+    const R = 27, C = 2 * Math.PI * R, NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 64 64'); svg.setAttribute('class', 'sh-ring'); svg.setAttribute('aria-hidden', 'true');
+    const c0 = document.createElementNS(NS, 'circle'), c1 = document.createElementNS(NS, 'circle');
+    [c0, c1].forEach((c) => { c.setAttribute('cx', '32'); c.setAttribute('cy', '32'); c.setAttribute('r', String(R)); c.setAttribute('fill', 'none'); c.setAttribute('stroke-width', '6'); svg.appendChild(c); });
+    c0.setAttribute('class', 'sh-ring-bg'); c1.setAttribute('class', 'sh-ring-fg');
+    c1.setAttribute('stroke-dasharray', String(C)); c1.setAttribute('stroke-dashoffset', String(C)); c1.setAttribute('transform', 'rotate(-90 32 32)');
+    const pct = el('span', { class: 'sh-pct', text: '0%' });
+    const lmsg = el('span', { class: 'sh-lmsg', text: '載入文件中…', 'aria-live': 'polite' });
+    const load = el('div', { class: 'sh-load' }, [el('div', { class: 'sh-ringbox' }, [svg, pct]), lmsg]);
     stage.appendChild(cv);
-    const msg = el('p', { class: 'sh-muted', text: '載入文件中…' });
+    stage.appendChild(load);
+    const setP = (p) => { p = Math.max(0, Math.min(1, p)); c1.setAttribute('stroke-dashoffset', String(C * (1 - p))); pct.textContent = Math.round(p * 100) + '%'; };
+    const msg = { set textContent(v) { /* 舊的文字訊息改到進度圈 */ } };
     const prev = el('button', { class: 'sh-btn2', type: 'button', text: '← 上一頁' });
     const next = el('button', { class: 'sh-btn2', type: 'button', text: '下一頁 →' });
     const pn = el('span', { class: 'sh-pn', 'aria-live': 'polite' });
     const full = el('button', { class: 'sh-btn2', type: 'button', text: '⛶ 全螢幕' });
-    paint([head, stage, msg, el('div', { class: 'sh-ctl' }, [prev, pn, next, full]), note]);
+    prev.disabled = true; next.disabled = true; full.disabled = true; pn.textContent = '— / —';
+    paint([head, stage, el('div', { class: 'sh-ctl' }, [prev, pn, next, full]), note]);
     let doc, N = 0, page = 1, busy = false, want = 0, fs = null, hideT = 0;
     try {
-      const f = await fetchFile(null, (p) => { msg.textContent = '載入文件中… ' + Math.round(p * 100) + '%'; });
+      setP(0.05);
+      const f = await fetchFile(null, (p) => setP(0.05 + p * 0.8));
+      setP(0.88); lmsg.textContent = '準備顯示…';
       await loadScript('lib/pdf.min.js');
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
       doc = await window.pdfjsLib.getDocument({ data: f.bytes, isEvalSupported: false, disableAutoFetch: true }).promise;
       f.bytes = null;
-    } catch (e) { msg.textContent = ''; fail(e); return; }
-    msg.textContent = '';
+    } catch (e) { load.remove(); cv.classList.remove('sh-hide'); fail(e); return; }
+    setP(0.95);
     N = doc.numPages;
+    full.disabled = false;
     async function render(n) {
       want = n;
       if (busy) return;
@@ -208,6 +224,7 @@
           const ctx = tgt.getContext('2d');
           await pg.render({ canvasContext: ctx, viewport: vp }).promise;
           window.GDWM.draw(ctx, tgt.width, tgt.height, wm(p));
+          if (load.parentNode) { setP(1); load.remove(); cv.classList.remove('sh-hide'); }
           page = p;
           pn.textContent = p + ' / ' + N;
           prev.disabled = p <= 1; next.disabled = p >= N;

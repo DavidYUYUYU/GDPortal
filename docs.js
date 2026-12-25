@@ -18,7 +18,7 @@
   function wmOpt(seed) {
     const me = X().me() || {};
     const t = new Date(), p = (n) => String(n).padStart(2, '0');
-    return { text: (me.name || '') + ' ' + (me.email || '') + ' ' + (t.getMonth() + 1) + '/' + p(t.getDate()) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes()), code: me.email || 'GD', seed: seed };
+    return { text: me.name || '', code: me.email || 'GD', time: (t.getMonth() + 1) + '/' + p(t.getDate()) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes()), seed: seed };
   }
 
   async function loadList(force) {

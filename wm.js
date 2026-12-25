@@ -1,4 +1,4 @@
-/* GD 業務總入口 — 文件浮水印與防截圖（wm.js）v1.12.0
+/* GD 業務總入口 — 文件浮水印與防截圖（wm.js）v1.13.3（浮水印 B：平衡）
  * 用在：總入口裡看 PDF／圖片（同事）、臨時公開連結（外部的人）。
  * 截圖本身沒辦法完全擋（手機翻拍螢幕更擋不了），所以做法是「截了不好用、洗掉了還查得到」：
  *   1. 看得到的浮水印：名稱＋識別碼＋時間，斜斜鋪滿整頁、直接畫進頁面像素（不是另一層，不能關掉）
@@ -19,8 +19,9 @@
   /** 在已經畫好的頁面上蓋浮水印。opt：{ text, code, seed }；W/H 是畫布像素 */
   function draw(ctx, W, H, opt) {
     const r = rnd(hash((opt.seed || 0) + '|' + opt.code + '|' + opt.text));
-    const fs = Math.max(14, Math.round(W / 34));
-    const label = opt.text + '　' + opt.code;
+    const fs = Math.max(13, Math.round(W / 36));
+    // 一行：名稱 · 識別碼 · 時間（沒給 time 的舊呼叫方式照樣能用）
+    const label = opt.time ? [opt.text, opt.code, opt.time].filter(Boolean).join(' · ') : opt.text + ' · ' + opt.code;
     ctx.save();
     // 1. 斜向鋪滿：角度每頁不同（-18°～-34°），起點也隨機位移
     const ang = -(18 + r() * 16) * Math.PI / 180;
@@ -28,33 +29,22 @@
     ctx.font = '500 ' + fs + 'px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
     ctx.textBaseline = 'middle';
     const tw = ctx.measureText(label).width;
-    const gx = tw + fs * 3, gy = fs * 4.2, R = Math.hypot(W, H);
+    const gx = tw + fs * 5, gy = fs * 7, R = Math.hypot(W, H);
     const ox = r() * gx, oy = r() * gy;
     ctx.lineWidth = Math.max(1, fs / 14);
     for (let y = -R + oy, row = 0; y < R; y += gy, row++) {
       for (let x = -R + ox + (row % 2) * gx / 2; x < R; x += gx) {
         // 深色字＋淺色描邊：白底黑底都看得到，AI 也比較難用單一顏色去掉
         ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.strokeText(label, x, y);
-        ctx.fillStyle = 'rgba(30,30,30,0.17)'; ctx.fillText(label, x, y);
+        ctx.fillStyle = 'rgba(30,30,30,0.13)'; ctx.fillText(label, x, y);
       }
-    }
-    ctx.restore();
-    // 2. 波浪細線：穿過文字，讓「補背景」的方法留下痕跡
-    ctx.save();
-    ctx.strokeStyle = 'rgba(30,30,30,0.07)'; ctx.lineWidth = Math.max(1, W / 900);
-    const waves = 7, amp = H / 40, per = W / (2 + r() * 2);
-    for (let k = 0; k < waves; k++) {
-      const y0 = (k + 0.5 + r() * 0.5) * H / waves, ph = r() * Math.PI * 2;
-      ctx.beginPath();
-      for (let x = 0; x <= W; x += 6) ctx.lineTo(x, y0 + Math.sin(x / per * Math.PI * 2 + ph) * amp);
-      ctx.stroke();
     }
     ctx.restore();
     // 3. 隱藏識別碼：很淡的小字鋪滿（肉眼幾乎看不到，拉高對比才看得到）
     ctx.save();
     const ms = Math.max(9, Math.round(W / 130));
     ctx.font = '500 ' + ms + 'px monospace';
-    ctx.fillStyle = 'rgba(128,128,128,0.065)';   // 中灰：白底會變暗一點、黑底會變亮一點，兩種底都留得下
+    ctx.fillStyle = 'rgba(128,128,128,0.04)';   // 中灰：白底會變暗一點、黑底會變亮一點，兩種底都留得下
     ctx.textBaseline = 'top';
     const mw = ctx.measureText(opt.code).width + ms * 2.5;
     for (let y = ms * 0.7, row = 0; y < H; y += ms * 2.4, row++) {
@@ -125,7 +115,8 @@
       const v = (p[i] + p[i + 1] + p[i + 2]) / 3, b = (blur[i] + blur[i + 1] + blur[i + 2]) / 3;
       const d = Math.abs(v - b);
       // 小差異（隱藏字）放大成黑字；大差異（原本的文字、圖）也會是黑的，但隱藏字是鋪滿整頁的規律小字
-      const o = d > 60 ? 160 : 255 - Math.min(255, d * 22);
+      // 隱藏字很淡（差 4～6 級），放大 40 倍；差 1 級以下當雜訊不顯示
+      const o = d > 60 ? 170 : d < 1.2 ? 255 : 255 - Math.min(255, d * 40);
       p[i] = p[i + 1] = p[i + 2] = o;
     }
     ctx.putImageData(src, 0, 0);

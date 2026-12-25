@@ -5,7 +5,7 @@
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.13.0';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.13.3';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
