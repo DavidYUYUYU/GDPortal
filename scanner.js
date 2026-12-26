@@ -172,12 +172,19 @@
 
 
   /** 一張照片讀很多個條碼（外箱標籤一次 6～幾十個序號）：切成橫條逐條讀，讀到一個就塗白再讀下一個 */
-  function multiDecode(img, maxW) {
+  function multiDecode(img, maxW, opt) {
+  opt = opt || {};
   const Z = window.ZXing;
   const W0 = img.naturalWidth || img.width, H0 = img.naturalHeight || img.height;
-  const k = Math.min(1, (maxW || 2400) / W0);
+  const k = Math.min(opt.up || 1, (maxW || 2400) / W0);   // up：小照片放大（條碼太細讀不到）
   const c = document.createElement('canvas'); c.width = Math.round(W0 * k); c.height = Math.round(H0 * k);
-  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, c.width, c.height);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (opt.rot) {   // 標籤歪一點點時轉正再讀（右邊那一排常常因為這樣讀不到）
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.translate(c.width / 2, c.height / 2); g.rotate(opt.rot * Math.PI / 180); g.translate(-c.width / 2, -c.height / 2);
+  }
+  g.drawImage(img, 0, 0, c.width, c.height);
+  g.setTransform(1, 0, 0, 1, 0, 0);
   const hints = new Map();
   hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, ['CODE_128', 'CODE_39', 'CODE_93', 'EAN_13', 'UPC_A', 'ITF', 'QR_CODE', 'DATA_MATRIX'].map((f) => Z.BarcodeFormat[f]));
   hints.set(Z.DecodeHintType.TRY_HARDER, true);
@@ -185,7 +192,7 @@
   const found = new Map();
   const strip = document.createElement('canvas'), sg = strip.getContext('2d', { willReadFrequently: true });
   const H = c.height, W = c.width;
-  for (const frac of [0.06, 0.1, 0.16]) {
+  for (const frac of (opt.fracs || [0.06, 0.1, 0.16])) {
     const sh = Math.max(40, Math.round(H * frac)), step = Math.round(sh / 2);
     for (let y = 0; y + sh <= H + step; y += step) {
       const yy = Math.min(y, H - sh);
@@ -208,6 +215,29 @@
   return [...found.values()];
   }
 
+  /** 一張照片讀很多次（正的、左右轉 3°／6°、小照片放大 2 倍），把讀到的全部合起來。
+   *  外箱貼紙常常有幾個條碼只在某個角度讀得到（實測 MV7X 8 個、60 格標籤都要多讀幾次才全）。
+   *  連續 2 次都沒讀到新的就停，最多約 12 秒；每讀完一次回報目前讀到幾個（onProg） */
+  async function multiDecodeAll(img, maxW, onProg) {
+    const W0 = img.naturalWidth || img.width;
+    const small = W0 < 1800;
+    const passes = [{}, { rot: 3 }, { rot: -3 }]
+      .concat(small ? [{ up: 2 }, { up: 2, rot: 3 }] : [])
+      .concat([{ rot: 6 }, { rot: -6 }]);
+    const all = new Map(), t0 = Date.now();
+    let dry = 0;
+    for (let i = 0; i < passes.length; i++) {
+      const before = all.size;
+      multiDecode(img, maxW, passes[i]).forEach((x) => { if (!all.has(x.text)) all.set(x.text, x); });
+      dry = all.size > before ? 0 : dry + 1;
+      if (onProg) { try { onProg(all.size, i + 1, passes.length); } catch (e) { /* 畫面更新失敗不影響 */ } }
+      if (i >= 2 && dry >= 2) break;
+      if (Date.now() - t0 > 12000) break;
+      await new Promise((r) => setTimeout(r, 0));   // 讓畫面有機會更新進度
+    }
+    return [...all.values()];
+  }
+
   /** 開相機拍照（或選照片）→ 回傳照片 Image；取消回傳 null */
   function pickPhoto() {
     return new Promise((ok, bad) => {
@@ -223,10 +253,10 @@
   }
 
   /** 照片 → 讀出所有條碼（照片很大時先縮到寬 3000） */
-  async function decodePhoto(im) {
+  async function decodePhoto(im, onProg) {
     await loadScript('lib/zxing.min.js');
     await new Promise((r) => setTimeout(r, 50));   // 先讓「讀取中」畫面出來
-    return multiDecode(im, 3000).map((x) => ({ text: cleanCode(x.text), fmt: x.fmt }));
+    return (await multiDecodeAll(im, 3000, onProg)).map((x) => ({ text: cleanCode(x.text), fmt: x.fmt }));
   }
 
   /** 分類：哪些是序號、哪些是型號、哪些是其他（UPC、外箱編號、數量） */
@@ -245,5 +275,5 @@
   }
 
   window.GDScan = { openCamera: function (onCode, keep) { return openCamera(onCode, keep); }, cleanCode: cleanCode, beep: beep, loadScript: loadScript,
-    stop: function () { if (camStop) camStop(); }, pickPhoto: pickPhoto, decodePhoto: decodePhoto, classify: classify, multiDecode: multiDecode };
+    stop: function () { if (camStop) camStop(); }, pickPhoto: pickPhoto, decodePhoto: decodePhoto, classify: classify, multiDecode: multiDecode, multiDecodeAll: multiDecodeAll };
 })();

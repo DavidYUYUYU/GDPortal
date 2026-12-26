@@ -98,9 +98,10 @@
     let im;
     try { im = await S().pickPhoto(); } catch (e) { X().toast('讀不了照片：' + e.message); return; }
     if (!im) return;
-    modal('外箱標籤', [el('p', { class: 'small', text: '讀取照片中…（大約 2～5 秒）' })]);
+    const pm = el('p', { class: 'small', 'aria-live': 'polite', text: '讀取照片中…（會換幾個角度多讀幾次，大約 5～12 秒）' });
+    modal('外箱標籤', [pm]);
     let list;
-    try { list = await S().decodePhoto(im); } catch (e) { closeModal(); X().toast('讀不了照片：' + e.message); return; }
+    try { list = await S().decodePhoto(im, (n, i, all) => { pm.textContent = '讀取照片中… 已讀到 ' + n + ' 個條碼（第 ' + i + '／' + all + ' 次）'; }); } catch (e) { closeModal(); X().toast('讀不了照片：' + e.message); return; }
     const c = S().classify(list, []);
     const model = c.models[0] || '';
     if (!c.serials.length) {
@@ -378,8 +379,9 @@
       let im;
       try { im = await S().pickPhoto(); } catch (e) { X().toast('讀不了照片：' + e.message); return; }
       if (!im) return;
-      modal('外箱標籤', [el('p', { class: 'small', text: '讀取照片中…（大約 2～5 秒）' })]);
-      try { list = await S().decodePhoto(im); } catch (e) { closeModal(); X().toast('讀不了照片：' + e.message); return; }
+      const pm = el('p', { class: 'small', 'aria-live': 'polite', text: '讀取照片中…（會換幾個角度多讀幾次，大約 5～12 秒）' });
+      modal('外箱標籤', [pm]);
+      try { list = await S().decodePhoto(im, (n, i, all) => { pm.textContent = '讀取照片中… 已讀到 ' + n + ' 個條碼（第 ' + i + '／' + all + ' 次）'; }); } catch (e) { closeModal(); X().toast('讀不了照片：' + e.message); return; }
     }
     const models = B.lines.map((l) => l.model);
     const c = S().classify(list, models);
