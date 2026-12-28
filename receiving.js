@@ -71,7 +71,7 @@
         const c = el('a', { class: 'rv-card', href: '#receiving/' + b.id }, [
           el('div', { class: 'rv-card-hd' }, [el('b', { text: b.id }), el('span', { class: 'btext', text: b.brand || '—' }), el('span', { class: 'stag ' + (STAG[b.status] || ''), text: b.status })]),
           el('div', { class: 'rv-card-bd' }, [
-            el('div', { class: 'rv-prog' }, [el('b', { text: b.got + ' / ' + b.qty }), el('span', { class: 'muted small', text: '台・' + b.lines + ' 個型號' })]),
+            el('div', { class: 'rv-prog' }, [el('b', { text: b.got + ' / ' + b.qty }), el('span', { class: 'muted small', text: '台・' + b.lines + ' 個型號' + (b.cartons ? '・' + b.cartonsGot + ' / ' + b.cartons + ' 箱' : '') })]),
             el('div', { class: 'sl-bar' }, [bar]),
             el('div', { class: 'muted small', text: [b.at + ' ' + b.name, b.src, b.orders.length ? '訂貨單 ' + b.orders.join('、') : '', b.note].filter(Boolean).join('｜') })
           ])
@@ -146,7 +146,7 @@
 
   function newForm() {
     const el = X().el;
-    let mode = L.orders.length ? 'order' : 'excel';
+    let mode = 'ship';
     const brand = el('input', { maxlength: '30', value: 'Shure', list: 'rv-brands', 'aria-label': '品牌' });
     const brands = el('datalist', { id: 'rv-brands' }, [...new Set(['Shure'].concat(L.orders.map((o) => o.brand)))].map((b) => el('option', { value: b })));
     const note = el('input', { maxlength: '300', placeholder: '例如：第 2 批、海運、櫃號…' });
@@ -155,14 +155,16 @@
     const go = el('button', { class: 'btn btn-primary', text: '建立到貨單' });
     let lines = [], orders = [], src = '手動';
     const seg = el('div', { class: 'seg' });
-    const tabs = [['order', '從訂貨單'], ['excel', '匯入 Excel'], ['manual', '手動']];
+    const tabs = [['ship', '出貨明細（箱號）'], ['order', '從訂貨單'], ['excel', '匯入 Excel'], ['manual', '手動']];
+    let cartons = [];
     function drawSeg() {
       seg.textContent = '';
       tabs.forEach((t) => seg.appendChild(el('button', { type: 'button', class: mode === t[0] ? 'on' : '', 'aria-pressed': String(mode === t[0]), text: t[1], onclick: () => { mode = t[0]; lines = []; orders = []; drawSeg(); drawArea(); } })));
     }
     function drawArea() {
       area.textContent = ''; msg.textContent = '';
-      if (mode === 'order') orderPick(); else if (mode === 'excel') excelPick(); else manualPick();
+      cartons = [];
+      if (mode === 'ship') shipPick(); else if (mode === 'order') orderPick(); else if (mode === 'excel') excelPick(); else manualPick();
     }
     // 從訂貨單：勾已下訂的訂貨單（可以多張合成一張到貨單；同型號會合併）
     function orderPick() {
@@ -186,6 +188,44 @@
         lines = Object.keys(m).map((k) => m[k]);
         s.textContent = orders.length ? '共 ' + orders.length + ' 張訂貨單、' + lines.length + ' 個型號、' + lines.reduce((t, x) => t + x.qty, 0) + ' 台' : '';
       }
+    }
+    // 原廠出貨明細（Packing List）：每一箱有 Carton ID（外箱 (00) 條碼）；到貨時掃箱號一次確認整箱
+    function shipPick() {
+      src = '出貨明細';
+      const file = el('input', { type: 'file', accept: '.xlsx,.xls,.csv', 'aria-label': '選出貨明細 Excel' });
+      const pv = el('div', { class: 'rv-shippv' });
+      area.appendChild(el('p', { class: 'muted small', text: '要有「Carton ID」「Material」「Qty」三欄（Pallet ID、Sales Order、Customer Reference、Material Description 有的話也會讀）。同一箱只寫在第一列、下面空白的，會自動當成同一箱。' }));
+      area.appendChild(file); area.appendChild(pv);
+      file.addEventListener('change', async () => {
+        pv.textContent = ''; lines = []; cartons = [];
+        const f = file.files[0]; if (!f) return;
+        try {
+          await S().loadScript('lib/xlsx.full.min.js');
+          const wb = window.XLSX.read(await f.arrayBuffer(), { type: 'array' });
+          const r = parsePacking(wb);
+          if (r.err) { pv.appendChild(el('p', { class: 'warn small', text: r.err })); return; }
+          cartons = r.rows;
+          const agg = {}, order = [];
+          r.rows.forEach((x) => { const k = key(x.model); if (!agg[k]) { agg[k] = { model: x.model, name: x.name, qty: 0, boxes: {} }; order.push(k); } agg[k].qty += x.qty; agg[k].boxes[x.carton] = 1; });
+          lines = order.map((k) => ({ model: agg[k].model, name: agg[k].name, qty: agg[k].qty }));
+          const boxes = {}; r.rows.forEach((x) => { (boxes[x.carton] = boxes[x.carton] || []).push(x); });
+          const ids = Object.keys(boxes), pallets = [...new Set(r.rows.map((x) => x.pallet).filter(Boolean))];
+          const pcs = r.rows.reduce((t, x) => t + x.qty, 0);
+          const mixed = ids.filter((c) => boxes[c].length > 1);
+          if (r.note && !note.value) note.value = r.note;
+          pv.appendChild(el('div', { class: 'rv-ship-stats' }, [stat(pallets.length, '棧板'), stat(ids.length, '箱'), stat(lines.length, '型號'), stat(pcs, '支')]));
+          // 跟明細下方的 Total Carton 對一下（有的話）
+          if (Object.keys(r.totals).length) {
+            const bad = Object.keys(r.totals).filter((p) => ids.filter((c) => boxes[c][0].pallet === p).length !== r.totals[p]);
+            pv.appendChild(el('p', { class: 'small ' + (bad.length ? 'warn' : 'rv-okline'), text: bad.length ? '⚠ 棧板 ' + bad.join('、') + ' 的箱數跟明細下方的 Total Carton 對不起來，請檢查檔案' : '✓ 每個棧板的箱數都跟明細下方的 Total Carton 一樣（' + Object.keys(r.totals).map((p) => '…' + p.slice(-5) + '：' + r.totals[p] + ' 箱').join('、') + '）' }));
+          }
+          if (mixed.length) pv.appendChild(el('p', { class: 'small rv-mixed', text: '混裝 ' + mixed.length + ' 箱：' + mixed.slice(0, 4).map((c) => '…' + c.slice(-6) + '（' + boxes[c].map((x) => x.model + ' ' + x.qty).join('、') + '）').join('；') + (mixed.length > 4 ? '…' : '') }));
+          const refs = [...new Set(r.rows.map((x) => x.ref).filter(Boolean))];
+          if (refs.length) pv.appendChild(el('p', { class: 'muted small', text: '採購單號（Customer Reference）：' + refs.join('、') }));
+          pv.appendChild(el('div', { class: 'rv-ship-tbl' }, [el('table', { class: 'oitems' }, [el('thead', {}, [el('tr', {}, ['型號', '品名', '箱數', '數量'].map((h) => el('th', { text: h })))]),
+            el('tbody', {}, order.map((k) => el('tr', {}, [agg[k].model, agg[k].name, String(Object.keys(agg[k].boxes).length), String(agg[k].qty)].map((v) => el('td', { text: v })))))])]));
+        } catch (e) { pv.appendChild(el('p', { class: 'warn small', text: '讀不了這個檔案：' + e.message })); }
+      });
     }
     // 匯入 Excel：型號、品名、數量（廠商出貨明細、你的訂貨單都可以）
     function excelPick() {
@@ -239,16 +279,70 @@
     go.addEventListener('click', async () => {
       msg.textContent = '';
       if (mode === 'manual' && go.onclickPrep) go.onclickPrep();
-      if (!lines || !lines.length) { msg.textContent = mode === 'order' ? '請勾至少一張訂貨單' : '還沒有型號'; return; }
+      if (!lines || !lines.length) { msg.textContent = mode === 'order' ? '請勾至少一張訂貨單' : mode === 'ship' ? '請先選出貨明細 Excel' : '還沒有型號'; return; }
       go.disabled = true;
       try {
-        const r = await X().api('recv.create', { brand: brand.value.trim(), note: note.value, lines: lines, orders: orders.map((o) => o.id), src: src });
+        const r = await X().api('recv.create', mode === 'ship'
+          ? { brand: brand.value.trim(), note: note.value, cartons: cartons, src: src }
+          : { brand: brand.value.trim(), note: note.value, lines: lines, orders: orders.map((o) => o.id), src: src });
         closeModal(); X().toast('已建立 ' + r.id); location.hash = '#receiving/' + r.id;
       } catch (e) { msg.textContent = e.message; go.disabled = false; }
     });
     modal('新到貨單', [seg, area, field('品牌', brand), brands, field('備註', note), msg,
       el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])]);
     drawSeg(); drawArea();
+  }
+
+  /* ---------- 出貨明細（Packing List）解析 ---------- */
+
+  /** 箱號／棧板號只留數字；GS1「(00)＋18 碼」拿掉前面的 00；Excel 存成數字掉了前面的 0 就補回 18 碼（跟後端 rCode_ 一樣） */
+  function cCode(v) {
+    let t = String(v === null || v === undefined ? '' : v).replace(/\D/g, '');
+    if (t.length === 20 && t.indexOf('00') === 0) t = t.slice(2);
+    if (t.length > 0 && t.length < 18) t = t.padStart(18, '0');
+    return t.slice(0, 24);
+  }
+
+  /** 找有 Carton ID＋Material＋Qty 的表頭；中間重複的表頭（換頁）跳過；遇到 GW／Total Carton 那段就改讀每個棧板的箱數 */
+  function parsePacking(wb) {
+    const XL = window.XLSX;
+    const F = { pallet: /^pallet\s*(id|no\.?)?$/i, carton: /^carton\s*(id|no\.?)?$|^sscc$/i, so: /^sales\s*order/i, ref: /^customer\s*ref/i,
+      model: /^(material|part\s*(no|number)?|model|item)$/i, name: /description/i, qty: /^(qty|quantity|pcs)$/i, total: /^total\s*carton/i };
+    for (const sn of wb.SheetNames) {
+      const rows = XL.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: false, defval: '' });
+      const isHead = (r) => r.some((c) => F.carton.test(String(c).trim())) && r.some((c) => F.model.test(String(c).trim())) && r.some((c) => F.qty.test(String(c).trim()));
+      const h0 = rows.findIndex(isHead);
+      if (h0 < 0) continue;
+      const col = (r, re) => r.findIndex((c) => re.test(String(c).trim()));
+      let C = null;
+      const setHead = (r) => { C = { pallet: col(r, F.pallet), carton: col(r, F.carton), so: col(r, F.so), ref: col(r, F.ref), model: col(r, F.model), name: col(r, F.name), qty: col(r, F.qty) }; };
+      setHead(rows[h0]);
+      // 表頭上面的說明（Carrier、Shipment number）當備註
+      const top = rows.slice(0, h0).map((r) => r.filter(Boolean).join(' ')).join(' ');
+      const shp = (top.match(/shipment\s*number\s*[:：]?\s*(\d{5,})/i) || [])[1], car = (top.match(/carrier\s*[:：]\s*([^\n]+?)(?=\s*shure|\s*$)/i) || [])[1];
+      const out = [], totals = {};
+      let pal = '', box = '', so = '', ref = '', tot = null;
+      for (let i = h0 + 1; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r.some((c) => String(c).trim())) continue;
+        if (isHead(r)) { setHead(r); tot = null; continue; }
+        // 另一段表頭（重量材積：Pallet ID、GW、Total Carton…）
+        if (col(r, F.pallet) >= 0 && col(r, F.model) < 0) { tot = col(r, F.total); continue; }
+        if (tot !== null) { const pid = cCode(r[0]); if (pid && tot >= 0 && Number(r[tot])) totals[pid] = Number(r[tot]); continue; }
+        if (/^summary/i.test(String(r[0]).trim())) break;
+        const g = (k) => (C[k] >= 0 ? String(r[C[k]] || '').trim() : '');
+        if (g('pallet')) pal = cCode(g('pallet'));
+        if (g('carton')) box = cCode(g('carton'));
+        if (g('so')) so = g('so');
+        if (g('ref')) ref = g('ref');
+        const model = g('model'), qty = Math.round(Number(g('qty').replace(/,/g, '')) || 0);
+        if (!model || !qty || !box) continue;
+        out.push({ pallet: pal, carton: box, so: so, ref: ref, model: model, name: g('name'), qty: qty });
+      }
+      if (!out.length) return { err: '「' + sn + '」找到表頭，但下面沒有讀到任何一箱' };
+      return { rows: out, totals: totals, note: [shp ? 'Shipment ' + shp : '', car ? car.trim() : ''].filter(Boolean).join('｜') };
+    }
+    return { err: '找不到「Carton ID」「Material」「Qty」這三欄的表頭。請確認是原廠的出貨明細（Packing List）' };
   }
 
   /* ---------- 到貨單：點型號 → 連續掃序號 ---------- */
@@ -279,15 +373,16 @@
         onclick: () => { cur = l.model; renderBatch(); } }, [
         el('span', { class: 'rv-line-m' }, [el('b', { text: l.model }), el('span', { class: 'muted small', text: (l.name || '') + (l.noSn ? '　（不用序號）' : '') })]),
         el('span', { class: 'sl-bar rv-line-bar' }, [bar]),
-        el('span', { class: 'rv-line-n' + (l.got > l.qty ? ' over' : ''), text: l.got + ' / ' + l.qty })
+        el('span', { class: 'rv-line-n' + (l.got > l.qty ? ' over' : ''), text: l.got + ' / ' + l.qty + (B.cartons && B.cartons.length && l.sn ? '（序號 ' + l.sn + '）' : '') })
       ]));
     });
     // 拍外箱：放最上面，會自動認型號，不用先選；不能掃時寫原因
     const boxBtn = ed ? el('button', { class: 'btn btn-primary rv-box', text: '📦 拍外箱標籤（一次讀整箱序號，自動認型號）', onclick: () => boxPhoto() })
       : el('p', { class: 'sv-hit', text: B.status === '作廢' ? '這張到貨單已作廢，不能再掃。' : B.status === '已完成' ? '這張到貨單已完成，不能再掃。要補掃請建新的到貨單。' : '你的帳號只能看，不能掃。' });
+    const hasC = B.cartons && B.cartons.length;
     const kids = [header(B.id), head, el('div', { class: 'panel sv-body' }, [
-      boxBtn,
-      el('div', { class: 'label', text: '型號（點一個，用掃描槍或鏡頭一台一台掃）' }), linesBox,
+      hasC ? cartonPanel() : boxBtn,
+      el('div', { class: 'label', text: hasC ? '型號（實到＝掃到的箱子；要補掃序號再點型號）' : '型號（點一個，用掃描槍或鏡頭一台一台掃）' }), linesBox,
       ed ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline btn-sm', text: '＋ 加型號', onclick: () => lineForm(null) })]) : null,
       scanPanel()
     ])];
@@ -300,6 +395,185 @@
     if (ed) kids.push(el('div', { class: 'rv-more' }, [el('button', { class: 'copy', text: '作廢這張到貨單', onclick: voidForm })]));
     paint(kids);
     const inp = box.querySelector('.rv-scan'); if (inp) inp.focus();
+  }
+
+  /* ---------- 掃箱號（出貨明細建的到貨單） ---------- */
+
+  const cq = [];          // 待送出的掃描（照順序一筆一筆送）
+  let cBusy = false, cLast = [], cPanel = null;
+  function cStats() {
+    const got = B.cartons.filter((c) => c.st).length;
+    const pcs = B.cartons.reduce((t, c) => t + c.items.reduce((a, x) => a + x.qty, 0), 0);
+    const gp = B.cartons.reduce((t, c) => t + (c.st ? c.items.reduce((a, x) => a + (x.got || 0), 0) : 0), 0);
+    return { got: got, all: B.cartons.length, pcs: pcs, gp: gp };
+  }
+  function cartonPanel() {
+    const el = X().el, ed = editable();
+    const wrap = el('div', { class: 'rv-cbox' });
+    cPanel = wrap;
+    const st = cStats();
+    const pct = st.all ? Math.round(st.got / st.all * 100) : 0;
+    const bar = el('span', { class: 'sl-bar-in ' + (st.got >= st.all ? 'ok' : '') }); bar.style.width = pct + '%';
+    wrap.appendChild(el('div', { class: 'rv-c-hd' }, [el('b', { class: 'rv-c-n', text: st.got + ' / ' + st.all + ' 箱' }), el('span', { class: 'small', text: st.gp + ' / ' + st.pcs + ' 支' })]));
+    wrap.appendChild(el('div', { class: 'sl-bar rv-c-bar' }, [bar]));
+    const msg = el('div', { class: 'rv-msg', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    if (ed) {
+      wrap.appendChild(el('button', { class: 'btn btn-primary rv-box', text: '📷 用鏡頭連續掃箱號（外箱 (00) 大條碼）', onclick: () => S().openCamera(onCarton, true) }));
+      const inp = el('input', { type: 'search', class: 'sv-q sv-scan rv-scan rv-cscan', placeholder: '掃描槍掃箱號或棧板號，或輸入後按 Enter', 'aria-label': '掃箱號', autocomplete: 'off', inputmode: 'numeric', enterkeyhint: 'go' });
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const v = inp.value; inp.value = ''; const r = onCarton(v); showMsg(cPanel && cPanel._msg ? cPanel._msg : msg, r); } });
+      wrap.appendChild(inp);
+    }
+    wrap.appendChild(msg);
+    wrap._msg = msg;
+    if (cLast.length) wrap.appendChild(el('div', { class: 'rv-c-last' }, cLast.slice(0, 5).map((x) => el('div', { class: 'rv-c-li ' + (x.ok ? 'ok' : 'bad'), text: x.text }))));
+    if (ed) {
+      const lastOk = cLast.find((x) => x.ok && x.carton);
+      wrap.appendChild(el('div', { class: 'rv-c-act' }, [
+        lastOk ? el('button', { class: 'copy', text: '↩ 復原上一箱（…' + lastOk.carton.slice(-6) + '）', onclick: () => uncarton(lastOk.carton) }) : null]));
+    }
+    wrap.appendChild(el('details', { class: 'help' }, [el('summary', { text: '使用說明：掃箱號入庫' })].concat([
+      '1. 對準外箱上「(00)」開頭的大條碼（箱號），嗶一聲就是那一箱到了；混裝箱會一次算進所有型號。',
+      '2. 手機按「📷 用鏡頭連續掃」可以一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃進輸入框。',
+      '3. 掃到明細裡沒有的箱子會「嗶嗶」警告；同一箱掃第二次不會重複算。掃錯按「↩ 復原上一箱」。',
+      '4. 掃到棧板號（1004… 開頭）會問要不要整板確認：整板沒拆、確定都在才按。',
+      '5. 有破損或短少：展開棧板、點那一箱，選「破損」或「短少」並填實到數量。',
+      '6. 掃完按「匯出 Excel」：到貨摘要、箱號明細、未到箱號三張表；「完成入庫」時沒掃到的箱子會列在短少裡。'
+    ].map((t) => el('p', { class: 'small', text: t })))));
+    // 依棧板列出每一箱（點一箱可以標破損／短少）
+    const byP = {};
+    B.cartons.forEach((c) => { (byP[c.pallet || '（沒有棧板號）'] = byP[c.pallet || '（沒有棧板號）'] || []).push(c); });
+    Object.keys(byP).forEach((p) => {
+      const list = byP[p], g = list.filter((c) => c.st).length;
+      const d = el('details', { class: 'rv-pal' }, [el('summary', {}, [el('b', { text: '棧板 …' + p.slice(-6) }), el('span', { class: 'small ' + (g >= list.length ? 'rv-okline' : 'muted'), text: '　' + g + ' / ' + list.length + ' 箱' })])]);
+      list.forEach((c) => {
+        const cls = c.st === '已到' ? 'ok' : c.st ? 'bad' : '';
+        d.appendChild(el('button', { type: 'button', class: 'rv-crow ' + cls, onclick: () => cartonForm(c) }, [
+          el('span', { class: 'rv-crow-id', text: '…' + c.carton.slice(-6) }),
+          el('span', { class: 'rv-crow-it', text: c.items.map((x) => x.model + ' ×' + x.qty).join('、') }),
+          el('span', { class: 'rv-crow-st', text: c.st ? c.st + (c.st !== '已到' ? '（' + c.items.map((x) => x.got).join('/') + '）' : '') : '未到' })]));
+      });
+      wrap.appendChild(d);
+    });
+    return wrap;
+  }
+  function showMsg(msg, r) {
+    if (!msg || !r) return;
+    msg.className = 'rv-msg ' + (r.ok ? 'ok' : 'bad'); msg.textContent = r.text || '';
+    // 掃描槍掃到棧板號：一樣給「整板確認」按鈕（要按才算）
+    if (r.add) msg.appendChild(X().el('div', { class: 'rv-c-act' }, [X().el('button', { class: 'btn btn-primary', text: r.add.label, onclick: () => r.add.fn() })]));
+  }
+  function redrawCartons() {
+    const old = cPanel;
+    if (!old || !old.parentNode) return;
+    const m = old._msg ? { t: old._msg.textContent, c: old._msg.className } : null;
+    const openP = [...old.querySelectorAll('details.rv-pal')].map((d) => d.open);
+    const n = cartonPanel();          // 會把 cPanel 換成新的
+    old.parentNode.replaceChild(n, old);
+    [...n.querySelectorAll('details.rv-pal')].forEach((d, i) => { if (openP[i]) d.open = true; });
+    // 型號列表的數字也跟著更新
+    document.querySelectorAll('.rv-line').forEach((btn) => {
+      const mEl = btn.querySelector('.rv-line-m b'), nEl = btn.querySelector('.rv-line-n'); if (!mEl || !nEl) return;
+      const l = B.lines.find((x) => x.model === mEl.textContent); if (!l) return;
+      nEl.textContent = l.got + ' / ' + l.qty + (l.sn ? '（序號 ' + l.sn + '）' : '');
+      const bar = btn.querySelector('.sl-bar-in'); if (bar) { bar.style.width = (l.qty ? Math.min(100, Math.round(l.got / l.qty * 100)) : 0) + '%'; bar.classList.toggle('ok', l.got >= l.qty && l.qty > 0); }
+    });
+    if (m) { n._msg.textContent = m.t; n._msg.className = m.c; }
+    const tot = document.getElementById('rv-tot'); if (tot) { B.got = B.lines.reduce((t, l) => t + l.got, 0); tot.textContent = B.got + ' / ' + B.qty; }
+    const ci = n.querySelector('.rv-cscan'); if (ci && !document.getElementById('rv-modal')) ci.focus();
+  }
+  /** 掃到一個碼：先用手上的明細判斷（馬上有反應），再排隊送到後端 */
+  function onCarton(raw) {
+    const code = cCode(raw);
+    if (!code) return { ok: false, text: '' };
+    if (!editable()) return { ok: false, text: '這張到貨單已經「' + B.status + '」，不能再掃' };
+    const c = B.cartons.find((x) => x.carton === code);
+    if (c) {
+      if (c.st) { S().beep(false); return logC(false, '已經掃過：…' + code.slice(-6) + '（' + (c.at === '剛剛' || !c.at ? '剛剛掃的' : c.at + ' ' + (c.by || '')) + '）'); }
+      c.st = '已到'; c.at = '剛剛'; c.items.forEach((x) => { x.got = x.qty; });
+      B.lines.forEach((l) => { c.items.forEach((x) => { if (key(x.model) === key(l.model)) l.got += x.qty; }); });
+      cq.push({ code: code }); cSend();
+      S().beep(true);
+      const st = cStats();
+      const r = logC(true, '✓ 第 ' + st.got + ' / ' + st.all + ' 箱　…' + code.slice(-6) + '：' + c.items.map((x) => x.model + ' ×' + x.qty).join('、') + (st.got === st.all ? '　全部到齊！' : ''), code);
+      redrawCartons();
+      return r;
+    }
+    const pal = B.cartons.filter((x) => x.pallet === code);
+    if (pal.length) {
+      const pend = pal.filter((x) => !x.st);
+      S().beep(!!pend.length);
+      if (!pend.length) return logC(false, '這是棧板號 …' + code.slice(-6) + '，' + pal.length + ' 箱都已經到了');
+      return { ok: false, text: '這是棧板號 …' + code.slice(-6) + '：共 ' + pal.length + ' 箱，還沒到 ' + pend.length + ' 箱（' + pend.reduce((t, x) => t + x.items.reduce((a, y) => a + y.qty, 0), 0) + ' 支）。整板沒拆、確定都在的話才按確認',
+        add: { label: '整板 ' + pend.length + ' 箱全部確認到貨', fn: () => palletConfirm(code) } };
+    }
+    S().beep(false);
+    return logC(false, '✗ 這箱不在這批明細裡：' + code + '（可能是別批的貨，先放旁邊）');
+  }
+  function logC(ok, text, carton) { const r = { ok: ok, text: text, carton: carton || '' }; cLast.unshift(r); cLast = cLast.slice(0, 20); if (!ok) redrawCartons(); return r; }
+  async function cSend() {
+    if (cBusy) return;
+    cBusy = true;
+    try {
+      while (cq.length) {
+        const j = cq[0];
+        try {
+          const r = await X().api('recv.carton', { id: B.id, code: j.code }, { silent: true });
+          if (r.type === 'none') X().toast('後端找不到箱號 ' + j.code + '，請重新整理');
+        } catch (e) {
+          X().toast('箱號 …' + j.code.slice(-6) + ' 沒有存到：' + e.message);
+          const c = B.cartons.find((x) => x.carton === j.code); if (c) { c.st = ''; c.items.forEach((x) => { x.got = 0; }); }
+          await reloadB();
+        }
+        cq.shift();
+      }
+    } finally { cBusy = false; }
+  }
+  async function reloadB() { try { B = await X().api('recv.get', { id: B.id }, { silent: true }); redrawCartons(); } catch (e) { /* 下次再試 */ } }
+  async function palletConfirm(code) {
+    try {
+      while (cBusy || cq.length) await new Promise((r) => setTimeout(r, 200));
+      const r = await X().api('recv.carton', { id: B.id, code: code, confirm: true });
+      logC(true, '✓ 棧板 …' + code.slice(-6) + ' 整板確認 ' + r.confirmed + ' 箱');
+      S().beep(true);
+      await reloadB();
+    } catch (e) { X().toast(e.message); }
+  }
+  async function uncarton(code) {
+    try {
+      while (cBusy || cq.length) await new Promise((r) => setTimeout(r, 200));
+      await X().api('recv.uncarton', { id: B.id, carton: code });
+      cLast = cLast.filter((x) => x.carton !== code);
+      X().toast('已把 …' + code.slice(-6) + ' 改回未到');
+      await openBatch(B.id);
+    } catch (e) { X().toast(e.message); }
+  }
+  /** 點一箱：看內容、標破損／短少（填實到數量）、改回未到 */
+  function cartonForm(c) {
+    const el = X().el, ed = editable();
+    let st = c.st && c.st !== '已到' ? c.st : '已到';
+    const btns = ['已到', '破損', '短少'].map((t) => {
+      const b = el('button', { type: 'button', class: 'chip' + (st === t ? ' on' : ''), text: t, 'aria-pressed': String(st === t), disabled: !ed });
+      b.addEventListener('click', () => { st = t; btns.forEach((x) => { const on = x.textContent === t; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); }); });
+      return b;
+    });
+    const ins = c.items.map((x) => el('input', { type: 'number', min: '0', value: String(c.st ? x.got : x.qty), 'aria-label': x.model + ' 實到', disabled: !ed }));
+    const note = el('input', { maxlength: '200', value: c.note || '', placeholder: '例：外箱壓破、少 2 支', disabled: !ed });
+    const msg = el('p', { class: 'warn small', role: 'alert' });
+    const go = el('button', { class: 'btn btn-primary', text: '儲存', disabled: !ed });
+    go.addEventListener('click', async () => {
+      try {
+        await X().api('recv.cartonMark', { id: B.id, carton: c.carton, st: st, note: note.value, items: c.items.map((x, i) => ({ model: x.model, got: ins[i].value })) });
+        closeModal(); await openBatch(B.id);
+      } catch (e) { msg.textContent = e.message; }
+    });
+    modal('箱號 ' + c.carton, [
+      el('p', { class: 'muted small', text: '棧板 ' + (c.pallet || '—') + (c.st ? '｜' + c.st + ' ' + (c.at || '') + ' ' + (c.by || '') : '｜還沒到') }),
+      el('table', { class: 'oitems' }, [el('thead', {}, [el('tr', {}, ['型號', '應到', '實到', '採購單號'].map((h) => el('th', { text: h })))]),
+        el('tbody', {}, c.items.map((x, i) => el('tr', {}, [el('td', { text: x.model }), el('td', { text: String(x.qty) }), el('td', {}, [ins[i]]), el('td', { text: x.ref || '' })])))]),
+      field('狀態', el('div', { class: 'chips' }, btns)), field('備註', note), msg,
+      el('div', { class: 'mact' }, [
+        ed && c.st ? el('button', { class: 'btn btn-ghost', text: '改回未到', onclick: () => { closeModal(); uncarton(c.carton); } }) : null,
+        el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])]);
   }
 
   function scanPanel() {
@@ -550,8 +824,19 @@
     const add = (name, aoa, widths) => { const ws = XL.utils.aoa_to_sheet(aoa); ws['!cols'] = widths.map((w) => ({ wch: w })); XL.utils.book_append_sheet(wb, ws, name); };
     add('摘要', [['到貨單號', B.id], ['品牌', B.brand], ['狀態', B.status], ['建立', B.at + ' ' + B.name], ['來源', B.src], ['訂貨單', B.orders.join('、')],
       ['完成', B.done ? B.done + ' ' + B.doneBy : ''], ['實到／應到', B.got + ' / ' + B.qty], ['備註', B.note]], [12, 40]);
-    add('到貨明細', [['型號', '品名', '應到', '實到', '差異', '序號']].concat(B.lines.map((l) => [l.model, l.name, l.qty, l.got, l.got - l.qty || '', l.noSn ? '不用序號' : l.serials.length])), [18, 26, 8, 8, 8, 10]);
-    add('序號清單', [['型號', '序號', '掃入時間', '掃入人']].concat(B.serials.length ? B.serials.map((s) => [s.model, s.serial, s.at, s.by]) :
+    if (!(B.cartons && B.cartons.length)) add('到貨明細', [['型號', '品名', '應到', '實到', '差異', '序號']].concat(B.lines.map((l) => [l.model, l.name, l.qty, l.got, l.got - l.qty || '', l.noSn ? '不用序號' : l.serials.length])), [18, 26, 8, 8, 8, 10]);
+    if (B.cartons && B.cartons.length) {
+      add('到貨摘要', [['型號', '品名', '應到', '實到', '差異', '箱數', '已到箱數']].concat(B.lines.map((l) => {
+        const bx = B.cartons.filter((c) => c.items.some((x) => key(x.model) === key(l.model)));
+        return [l.model, l.name, l.qty, l.got, l.got - l.qty || '', bx.length, bx.filter((c) => c.st).length];
+      })), [20, 34, 8, 8, 8, 8, 10]);
+      const crow = [];
+      B.cartons.forEach((c) => c.items.forEach((x) => crow.push([c.pallet, c.carton, x.so, x.ref, x.model, x.name, x.qty, c.st ? x.got : '', c.st || '未到', c.at, c.by, c.note])));
+      add('箱號明細', [['棧板號', '箱號', '銷售單號', '採購單號', '型號', '品名', '應到', '實到', '狀態', '掃描時間', '掃描人', '備註']].concat(crow), [20, 20, 12, 12, 18, 30, 6, 6, 8, 16, 10, 24]);
+      const miss = []; B.cartons.filter((c) => !c.st).forEach((c) => c.items.forEach((x) => miss.push([c.pallet, c.carton, x.model, x.qty, x.ref])));
+      add('未到箱號', [['棧板號', '箱號', '型號', '數量', '採購單號']].concat(miss.length ? miss : [['', '全部到齊', '', '', '']]), [20, 20, 18, 8, 12]);
+    }
+    if (B.serials.length || !(B.cartons && B.cartons.length)) add('序號清單', [['型號', '序號', '掃入時間', '掃入人']].concat(B.serials.length ? B.serials.map((s) => [s.model, s.serial, s.at, s.by]) :
       B.lines.reduce((a, l) => a.concat(l.serials.map((s) => [l.model, s, '', ''])), [])), [18, 22, 18, 10]);
     return { wb: wb, name: '到貨入庫_' + B.id + (B.brand ? '_' + B.brand.replace(/[^\w一-龥-]/g, '') : '') + '.xlsx' };
   }

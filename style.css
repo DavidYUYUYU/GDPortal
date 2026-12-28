@@ -903,3 +903,26 @@ canvas.dc-img{max-width:100%;height:auto;display:block}
 .px-pastebox .px-ta{margin:6px 0}
 .px-modal .px-sug{position:absolute}
 .px-modal .px-sug{max-height:38vh}
+/* v1.15.0 到貨：出貨明細（箱號） */
+.rv-ship-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.rv-okline{color:#1B7A3A}
+.rv-mixed{background:#FFF4D6;color:#7A5300;padding:6px 8px}
+.rv-ship-tbl{max-height:260px;overflow:auto;margin-top:8px}
+.rv-cbox{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.rv-c-hd{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.rv-c-n{font-size:26px}
+.rv-c-bar{height:10px}
+.rv-c-last{display:flex;flex-direction:column;gap:4px}
+.rv-c-li{font-size:13px;padding:6px 8px;border-left:4px solid #ccc;background:#F6F7F8}
+.rv-c-li.ok{border-color:#1B7A3A}.rv-c-li.bad{border-color:#B3261E;background:#FDF0EF}
+.rv-c-act{display:flex;gap:8px;flex-wrap:wrap}
+.rv-pal{border:1px solid #e3e3e3;padding:6px 10px}
+.rv-pal summary{cursor:pointer;padding:4px 0}
+.rv-crow{display:grid;grid-template-columns:80px 1fr auto;gap:8px;align-items:center;width:100%;text-align:left;background:#fff;border:0;border-top:1px solid #eee;padding:8px 2px;cursor:pointer;font-size:13px;color:inherit}
+.rv-crow-id{font-family:ui-monospace,monospace;color:#555}
+.rv-crow-it{min-width:0;overflow-wrap:anywhere}
+.rv-crow-st{font-size:12px;color:#777;white-space:nowrap}
+.rv-crow.ok .rv-crow-st{color:#1B7A3A;font-weight:700}
+.rv-crow.bad .rv-crow-st{color:#B3261E;font-weight:700}
+@media (max-width:480px){.rv-ship-stats{grid-template-columns:repeat(2,1fr)}.rv-crow{grid-template-columns:64px 1fr auto}}
+.rv-ship-tbl th{white-space:nowrap}
