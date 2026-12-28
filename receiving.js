@@ -422,12 +422,19 @@
     if (ed) {
       wrap.appendChild(el('button', { class: 'btn btn-primary rv-box', text: '📷 用鏡頭掃箱號', onclick: () => S().openCamera(onCarton, true, { noPhoto: true, title: '掃箱號', formats: ['CODE_128'] }) }));
       const inp = el('input', { type: 'search', class: 'sv-q sv-scan rv-scan rv-cscan', placeholder: '掃描槍掃箱號或棧板號，或輸入後按 Enter', 'aria-label': '掃箱號', autocomplete: 'off', inputmode: 'numeric', enterkeyhint: 'go' });
+      // 掃描槍：有送 Enter 或 Tab 就收；沒設定結尾鍵的槍，用「打字速度」判斷（槍一秒打幾十個字，人打不出來），停下 0.09 秒就自動收
+      let t0 = 0, tl = 0, gt = 0;
+      const take = () => { clearTimeout(gt); const v = inp.value; inp.value = ''; t0 = 0; gunIn(v); };
       inp.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter') return;
-        e.preventDefault(); const v = inp.value; inp.value = '';
-        // 有提醒還沒處理：掃描槍也停下來，不收下一個
-        if (cPause) { S().beep(false); X().toast('請先處理上面的提醒（按「不要，繼續掃」或「確定」）'); return; }
-        const r = onCarton(v); showMsg(cPanel && cPanel._msg ? cPanel._msg : msg, r);
+        if (e.key !== 'Enter' && e.key !== 'Tab') return;
+        if (e.key === 'Tab' && !inp.value.trim()) return;   // 空的按 Tab＝正常跳到下一格
+        e.preventDefault(); take();
+      });
+      inp.addEventListener('input', () => {
+        const now = Date.now(), n = inp.value.length;
+        if (n <= 1 || !t0) t0 = now;
+        tl = now; clearTimeout(gt);
+        if (n >= 10 && (tl - t0) / (n - 1) < 35) gt = setTimeout(take, 90);
       });
       wrap.appendChild(inp);
     }
@@ -441,7 +448,7 @@
     drawLog(wrap);
     wrap.appendChild(el('details', { class: 'help' }, [el('summary', { text: '使用說明：掃箱號入庫' })].concat([
       '1. 對準外箱上「(00)」開頭的大條碼（箱號），嗶一聲就是那一箱到了；混裝箱會一次算進所有型號。',
-      '2. 手機按「📷 用鏡頭掃箱號」，把條碼放進框裡，按下面大大的「掃描」：按一下讀一箱、按住不放就連續讀，放開就停。只讀框裡的條碼，棧板上旁邊的箱子入鏡也不會讀錯。想要對準就自動讀，可以切到上面的「自動連續」（會記住）。一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃進輸入框。同一箱一直對著不會重複算。掃入會「嗶嗶」並閃綠色 ✓；重複或錯誤是「嘟—嘟—嘟」閃紅色 ✗。沒聲音的話：把手機音量調大（媒體音量），iPhone 開靜音模式通常也會響。',
+      '2. 手機按「📷 用鏡頭掃箱號」，把條碼放進框裡，按下面大大的「掃描」：按一下讀一箱、按住不放就連續讀，放開就停。只讀框裡的條碼，棧板上旁邊的箱子入鏡也不會讀錯。想要對準就自動讀，可以切到上面的「自動連續」（會記住）。一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃（槍有沒有設定掃完送 Enter 都可以，也不用先點輸入框）。同一箱一直對著不會重複算。兩台手機或電腦一起用時，掃到「已掃過」會先跟雲端核對，別台改回未到的箱子會直接算到貨。掃入會「嗶嗶」並閃綠色 ✓；重複或錯誤是「嘟—嘟—嘟」閃紅色 ✗。沒聲音的話：把手機音量調大（媒體音量），iPhone 開靜音模式通常也會響。',
       '3. 同一箱掃第二次、或掃到明細裡沒有的箱子：會「嗶嗶」並停下來（鏡頭和掃描槍都一樣）。按「不要，繼續掃」就略過；真的要入庫按「確定」：重複的會多算一次數量、記「重複登記」；明細外的可以填型號和數量。掃錯按「↩ 復原上一箱」。',
       '4. 掃到棧板號（1004… 開頭）會問要不要整板確認：整板沒拆、確定都在才按。',
       '5. 有破損或短少：展開棧板、點那一箱，選「破損」或「短少」並填實到數量。',
@@ -583,19 +590,80 @@
     if (keepScroll) window.scrollTo(0, sy);
   }
   /** 掃到一個碼：先用手上的明細判斷（馬上有反應），再排隊送到後端 */
+  /** 掃描槍收到一個條碼：依序處理（核對中收到的下一個先排隊，不會掉） */
+  const gq = [];
+  let gBusy = false;
+  function gunIn(v) {
+    if (!String(v || '').trim()) return;
+    // 有提醒還沒處理：掃描槍也停下來，不收下一個
+    if (cPause) { S().beep(false); X().toast('請先處理上面的提醒（按「不要，繼續掃」或「確定」）'); return; }
+    gq.push(v); gunRun();
+  }
+  async function gunRun() {
+    if (gBusy) return;
+    gBusy = true;
+    try {
+      while (gq.length && !cPause) {
+        let r = onCarton(gq.shift());
+        if (r && typeof r.then === 'function') r = await r;
+        showMsg(cPanel && cPanel._msg ? cPanel._msg : null, r);
+      }
+      if (cPause && gq.length) { X().toast('有提醒要先處理，後面掃的 ' + gq.length + ' 個先不算，處理完請重掃'); gq.length = 0; }
+    } finally { gBusy = false; }
+  }
+  // 焦點不在輸入框（例如剛按過別的按鈕）時，掃描槍打進來的字也接得到
+  let kb = '', k0 = 0, kt = 0;
+  document.addEventListener('keydown', (e) => {
+    const box = document.querySelector('.rv-cscan');
+    if (!box || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target || {}, tag = (t.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable) return;
+    if (document.getElementById('rv-modal') || document.getElementById('scan-modal')) return;
+    const now = Date.now();
+    if ((e.key === 'Enter' || e.key === 'Tab') && kb.length >= 10) { e.preventDefault(); clearTimeout(kt); const v = kb; kb = ''; box.focus({ preventScroll: true }); gunIn(v); return; }
+    if (e.key.length !== 1) return;
+    if (!kb || now - k0 > 60 * Math.max(1, kb.length)) { kb = ''; k0 = now; }
+    kb += e.key; clearTimeout(kt);
+    if (kb.length >= 10 && (now - k0) / (kb.length - 1) < 35) { e.preventDefault(); kt = setTimeout(() => { const v = kb; kb = ''; box.focus({ preventScroll: true }); gunIn(v); }, 90); }
+  });
+  // 別台手機或電腦改過狀態：回到這個畫面、或每 30 秒（沒在處理事情時）重新讀一次，兩邊才會一致
+  function syncB() {
+    if (!B || !document.querySelector('.rv-cscan') || document.hidden || cBusy || cq.length || cPause || gBusy) return;
+    if (document.getElementById('rv-modal') || document.getElementById('scan-modal')) return;
+    reloadB();
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncB(); });
+  setInterval(syncB, 30000);
+  function dupPrompt(code, c) {
+    S().beep(false);
+    const r = logC(false, '⚠ 這箱已經掃過了：…' + code.slice(-6) + '（' + c.items.map((x) => x.model + ' ×' + x.qty).join('、') + '）' + (c.at === '剛剛' || !c.at ? '剛剛掃的' : c.at + ' ' + (c.by || '') + ' 掃的') + '。要再登記一次（數量多算一次）嗎？');
+    r.pause = true;
+    r.confirm = { label: '確定再登記一次', fn: () => forceDup(code) };
+    return r;
+  }
+  /** 這台記得「掃過了」→ 先問後端（別台可能已經改回未到）；後端說還沒到，就直接算這次到貨 */
+  async function verifyDup(code, c) {
+    await waitQ();
+    let r;
+    try { r = await X().api('recv.carton', { id: B.id, code: code }, { silent: true }); } catch (e) { return dupPrompt(code, c); }
+    if (r.dup || r.type !== 'carton') {
+      if (r.at) { c.at = r.at; c.by = r.by || c.by; }
+      return dupPrompt(code, c);
+    }
+    try { B = await X().api('recv.get', { id: B.id }, { silent: true }); } catch (e) { /* 下次再讀 */ }
+    S().beep(true);
+    const st = cStats(), c2 = B.cartons.find((x) => x.carton === code) || c;
+    const out = logC(true, '✓ 第 ' + st.got + ' / ' + st.all + ' 箱　…' + code.slice(-6) + '：' + c2.items.map((x) => x.model + ' ×' + x.qty).join('、') + '（這箱之前被改回未到，已同步）', code);
+    redrawCartons(true);
+    return out;
+  }
   function onCarton(raw) {
     const code = cCode(raw);
     if (!code) return { ok: false, text: '' };
     if (!editable()) return { ok: false, text: '這張到貨單已經「' + B.status + '」，不能再掃' };
     const c = B.cartons.find((x) => x.carton === code);
     if (c) {
-      if (c.st) {
-        S().beep(false);
-        const r = logC(false, '⚠ 這箱已經掃過了：…' + code.slice(-6) + '（' + c.items.map((x) => x.model + ' ×' + x.qty).join('、') + '）' + (c.at === '剛剛' || !c.at ? '剛剛掃的' : c.at + ' ' + (c.by || '') + ' 掃的') + '。要再登記一次（數量多算一次）嗎？');
-        r.pause = true;
-        r.confirm = { label: '確定再登記一次', fn: () => forceDup(code) };
-        return r;
-      }
+      if (c.st) return verifyDup(code, c);   // 一律問後端：別台可能剛改回未到
       c.st = '已到'; c.at = '剛剛'; c.items.forEach((x) => { x.got = x.qty; });
       B.lines.forEach((l) => { c.items.forEach((x) => { if (key(x.model) === key(l.model)) l.got += x.qty; }); });
       cq.push({ code: code }); cSend();
@@ -669,6 +737,7 @@
         try {
           const r = await X().api('recv.carton', { id: B.id, code: j.code }, { silent: true });
           if (r.type === 'none') X().toast('後端找不到箱號 ' + j.code + '，請重新整理');
+          if (r.dup) { const e = cLast.find((x) => x.carton === j.code && x.ok); if (e) { e.ok = false; e.text = '⚠ …' + j.code.slice(-6) + ' 別台已經掃過（' + (r.by || '') + (r.at ? ' ' + r.at : '') + '），這次不重複算'; } S().beep(false); X().toast('…' + j.code.slice(-6) + ' 已經被 ' + (r.by || '別人') + (r.at ? '（' + r.at + '）' : '') + ' 掃過了，這次不重複算'); await reloadB(); }
         } catch (e) {
           X().toast('箱號 …' + j.code.slice(-6) + ' 沒有存到：' + e.message);
           const c = B.cartons.find((x) => x.carton === j.code); if (c) { c.st = ''; c.items.forEach((x) => { x.got = 0; }); }

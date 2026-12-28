@@ -204,7 +204,9 @@
     const modeSw = el('div', { class: 'sv-mode', role: 'group', 'aria-label': '掃描方式' }, [mBtn, mAuto]);
     const trig = el('button', { type: 'button', class: 'sv-trig', text: '掃描', 'aria-label': '掃描（按一下讀一個，按住連續讀）' });
     const trigHint = el('p', { class: 'sv-trig-h', text: '按一下讀一個・按住不放連續讀' });
-    const head = el('div', { class: 'sv-camhead' }, [modeSw]);
+    // 小字：畫面解析度、每次辨識花多久（手機很慢時，看這行就知道是鏡頭還是程式）
+    const diag = el('span', { class: 'sv-diag', 'aria-hidden': 'true' });
+    const head = el('div', { class: 'sv-camhead' }, [diag, modeSw]);
     camModal(opt.title || '掃條碼', [head, box, msg, act, trig, trigHint, el('div', { class: 'mact' }, opt.noPhoto ? [stop] : [shotBtn, shot, stop])]);
     let armUntil = 0, holding = false, longPress = false, hitInPress = false, holdT = 0, armTimer = 0;
     const armed = () => mode === 'auto' || holding || Date.now() < armUntil;
@@ -217,9 +219,9 @@
       disarm();
       if (msg.textContent && /對準|按/.test(msg.textContent)) msg.textContent = idleText();
     }
-    const idleText = () => (mode === 'btn' ? '把條碼放進框裡，按下面的「掃描」' : '把條碼放進框裡，對焦清楚就會自動讀到');
+    const idleText = () => (mode === 'btn' ? '把條碼放進框裡（離 20～30 公分），按下面的「掃描」' : '把條碼放進框裡（離 20～30 公分），對焦清楚就會自動讀到');
     function arm(ms) { armUntil = Date.now() + ms; trig.classList.add('busy'); trig.textContent = '讀取中…'; box.classList.add('reading');
-      clearTimeout(armTimer); armTimer = setTimeout(() => { if (!holding && Date.now() >= armUntil && trig.classList.contains('busy')) { disarm(); msg.textContent = '沒讀到，再對準一點（條碼放進框裡、離 15～25 公分）'; msg.className = 'small sv-cammsg bad'; } }, ms + 30); }
+      clearTimeout(armTimer); armTimer = setTimeout(() => { if (!holding && Date.now() >= armUntil && trig.classList.contains('busy')) { disarm(); msg.textContent = '沒讀到：條碼放進框裡、離 20～30 公分（太近會對不到焦），拿穩再按'; msg.className = 'small sv-cammsg bad'; } }, ms + 30); }
     function disarm() { armUntil = 0; holding = false; longPress = false; clearTimeout(holdT); trig.classList.remove('busy'); trig.textContent = '掃描'; box.classList.remove('reading'); }
     mBtn.addEventListener('click', () => setMode('btn')); mAuto.addEventListener('click', () => setMode('auto'));
     trig.addEventListener('pointerdown', (e) => {
@@ -240,7 +242,7 @@
     flashFn = (ok) => { flash.textContent = ok ? '✓' : '✗'; flash.className = 'sv-flash on ' + (ok ? 'ok' : 'bad'); box.classList.remove('hit-ok', 'hit-bad'); void box.offsetWidth; box.classList.add(ok ? 'hit-ok' : 'hit-bad');
       clearTimeout(ft); ft = setTimeout(() => { flash.className = 'sv-flash'; box.classList.remove('hit-ok', 'hit-bad'); }, ok ? 700 : 1400); };
     camStop = done;
-    const got = (raw) => {
+    const got = async (raw) => {
       const code = cleanCode(raw);
       if (!code) return;
       const now = Date.now();
@@ -249,7 +251,15 @@
       if (paused) return;   // 有提醒等使用者選，先不收下一個條碼
       lastCode = code; lastAt = now;
       if (mode === 'btn') { if (holding) { hitInPress = true; armUntil = Infinity; } else disarm(); }   // 按一下＝讀一個就停；按住＝一直讀
-      const r = onCode(code) || { ok: true, text: '掃到：' + code };
+      let r = onCode(code);
+      if (r && typeof r.then === 'function') {
+        // 要先問後端（例如這台記得掃過、但可能別台改回未到了）：核對完才決定
+        paused = true; msg.textContent = '核對中…'; msg.className = 'small sv-cammsg';
+        try { r = await r; } catch (e) { r = { ok: false, text: e.message }; }
+        paused = false;
+        if (closed) return;
+      }
+      r = r || { ok: true, text: '掃到：' + code };
       msg.textContent = r.text || ('掃到：' + code);
       msg.className = 'small sv-cammsg ' + (r.ok ? 'ok' : 'bad');
       act.textContent = '';
@@ -278,7 +288,7 @@
       await video.play();
       try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {};
         if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* 不支援自動對焦設定 */ }
-      let decode;
+      let decode, dn = 0, dms = 0, engine = 'BarcodeDetector' in window ? '內建' : 'ZXing';
       if ('BarcodeDetector' in window) {
         const want = (opt.formats && opt.formats.length ? opt.formats : ALL_FMT).map((f) => f.toLowerCase());
         let sup = want; try { const ok = await window.BarcodeDetector.getSupportedFormats(); sup = want.filter((f) => ok.indexOf(f) >= 0); } catch (e) { /* 舊版沒有這個函式 */ }
@@ -312,7 +322,10 @@
       const tick = async () => {
         if (closed) return;
         if (!paused && armed() && video.readyState >= 2 && video.videoWidth) {
+          const t0 = performance.now();
           try { const c = await decode(mode === 'btn' ? aimRect() : null); if (c) got(c); } catch (e) { /* 這一格沒掃到 */ }
+          dn++; dms += performance.now() - t0;
+          if (dn >= 3) { diag.textContent = video.videoWidth + '×' + video.videoHeight + '・每次 ' + Math.round(dms / dn) + 'ms・' + engine; dn = 0; dms = 0; }
         }
         timer = setTimeout(tick, 15);
       };

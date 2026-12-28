@@ -986,3 +986,5 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 .sv-trig-h{text-align:center;font-size:12px;color:#777;margin:6px 0 0}
 .sv-cambox.btnmode:not(.reading) .sv-aim{border-style:dashed;border-color:#fff}
 .sv-cambox.reading .sv-aim{border-width:4px;border-color:var(--bt-accent,#B2FF33)}
+.sv-camhead{justify-content:space-between;align-items:center;gap:8px}
+.sv-diag{font-size:11px;color:#999;font-variant-numeric:tabular-nums}
