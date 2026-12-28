@@ -68,7 +68,7 @@
       '電腦上可以用 ↑↓ 選、Enter 確定；不選直接按 Enter 會把符合的全部列出來。'
     ].map((t) => el('p', { class: 'small', text: t })))));
     body.appendChild(el('details', { class: 'help' }, [el('summary', { text: '使用說明：一次匯出多個型號給客人' })].concat([
-      '1. 查到型號後按卡片上的「＋ 加入清單」；客人傳一整串型號時，按下方「＋ 貼上多個型號」直接貼（一行一個，逗號或空白分開也可以）。',
+      '1. 查到型號後按卡片上的「＋ 加入清單」；也可以按下方「＋ 加入多個型號」：打字跳出建議、點一下就加入，可以一直加；客人傳一整串型號時，展開「或一次貼上一整串」直接貼。',
       '2. 下方黑色條會顯示已選幾個；「看清單」可以調順序（↑）或移除。清單只在這個分頁，關掉就清空。',
       '3. 按「匯出 Excel」：填客戶名稱、備註，勾要給客人的欄位。',
       '4. 庫存可以給「實際數字」或「分級顯示」；分級的門檻和文字都能改、能加減（例：≥10 有貨、≥1 少量、0 需調貨）。設定會記在這台電腦。',
@@ -93,61 +93,13 @@
       }
       hits.forEach((h) => list.appendChild(card(h.it, h.m.fuzzy, P.canSI, form)));
     }
-    /* ---------- 建議清單 ---------- */
-    let sugItems = [], act = -1;
-    function suggest() {
-      const raw = input.value.trim().toLowerCase();
-      const toks = raw.split(/\s+/).filter(Boolean).map(X().norm).filter(Boolean);
-      sug.textContent = ''; sugItems = []; act = -1;
-      if (!toks.length) { sugClose(); return; }
-      let all;
-      if (toks.length === 1 && toks[0].length <= 2) {
-        // 1～2 個字：只列「型號開頭」符合的，短的排前面
-        all = P.items.filter((it) => K(it.model).indexOf(toks[0]) === 0).sort((a, b) => a.model.length - b.model.length || a.model.localeCompare(b.model));
-      } else {
-        all = X().rank(P.items, toks, (it) => [[it.model, 2], [it.name, 1], [it.cat, 1]], 200).map((h) => Object.assign({ _fz: h.m.fuzzy }, h.it));
-      }
-      if (!all.length) { sug.appendChild(el('div', { class: 'px-sug-more', text: '沒有符合的型號' })); sugOpen(); return; }
-      sugItems = all.slice(0, 8);
-      sugItems.forEach((it, i) => {
-        const stk = P.hasStock ? (it.stock === null || it.stock === undefined ? el('span', { class: 'px-sug-s muted', text: '—' }) : el('span', { class: 'px-sug-s ' + (it.stock < 10 ? 'bad' : 'ok'), text: '庫存 ' + it.stock })) : null;
-        const row = el('div', { class: 'px-sug-r', role: 'option', id: 'px-sug-' + i, 'aria-selected': 'false' }, [
-          el('span', { class: 'px-sug-t' }, [mark(it.model, raw.split(/\s+/)[0]), it._fz ? el('span', { class: 'fuzzy', text: '相近' }) : null, el('span', { class: 'muted small', text: it.name || '' })]), stk]);
-        row.addEventListener('mousedown', (e) => { e.preventDefault(); pick(i); });
-        sug.appendChild(row);
-      });
-      if (all.length > 8) sug.appendChild(el('div', { class: 'px-sug-more', text: '還有 ' + (all.length - 8) + ' 個…再多打幾個字　｜　↑↓ 選，Enter 確定' }));
-      sugOpen();
-    }
-    function mark(text, tok) {
-      // 把打的字在型號裡標出來（忽略大小寫，只標第一次出現）
-      const i = tok ? text.toLowerCase().indexOf(tok) : -1;
-      if (i < 0) return el('b', { text: text });
-      return el('b', {}, [text.slice(0, i), el('mark', { text: text.slice(i, i + tok.length) }), text.slice(i + tok.length)]);
-    }
-    function sugOpen() { sug.hidden = false; input.setAttribute('aria-expanded', 'true'); }
-    function sugClose() { sug.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); act = -1; }
-    function hiAct() {
-      [...sug.querySelectorAll('.px-sug-r')].forEach((r, i) => { r.classList.toggle('on', i === act); r.setAttribute('aria-selected', String(i === act)); });
-      if (act >= 0) input.setAttribute('aria-activedescendant', 'px-sug-' + act); else input.removeAttribute('aria-activedescendant');
-    }
-    function pick(i) {
-      const it = sugItems[i]; if (!it) return;
-      input.value = it.model; q = it.model; sugClose(); draw.force = false; draw();
+    attachSuggest(input, sug, (it) => {
+      input.value = it.model; q = it.model; draw.force = false; draw();
       list.scrollIntoView({ block: 'nearest' });
-    }
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown' && !sug.hidden && sugItems.length) { e.preventDefault(); act = (act + 1) % sugItems.length; hiAct(); }
-      else if (e.key === 'ArrowUp' && !sug.hidden && sugItems.length) { e.preventDefault(); act = (act - 1 + sugItems.length) % sugItems.length; hiAct(); }
-      else if (e.key === 'Enter') { e.preventDefault(); if (act >= 0) pick(act); else { sugClose(); q = input.value; draw.force = true; draw(); } }
-      else if (e.key === 'Escape') sugClose();
-    });
-    input.addEventListener('blur', () => setTimeout(sugClose, 120));
-    input.addEventListener('focus', () => { if (input.value.trim()) suggest(); });
+    }, () => { q = input.value; draw.force = true; draw(); });
 
-    let t, ts;
+    let t;
     input.addEventListener('input', () => {
-      clearTimeout(ts); ts = setTimeout(suggest, 60);
       clearTimeout(t); t = setTimeout(() => { q = input.value; draw.force = false; draw(); }, 150);
     });
     draw();
@@ -158,6 +110,65 @@
     input.focus();
   }
 
+  /* ---------- 打字跳出可能的型號（查價頁、加入多個型號都用這個） ----------
+   * onPick(item)：點了某個型號；onEnter()：沒選就按 Enter */
+  let sugSeq = 0;
+  function attachSuggest(input, sug, onPick, onEnter) {
+    const el = X().el, P = X().prices();
+    const pre = 'px-sug' + (++sugSeq) + '-';
+    if (!sug.id) sug.id = pre + 'box';
+    input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list'); input.setAttribute('aria-controls', sug.id); input.setAttribute('aria-expanded', 'false');
+    let items = [], act = -1, ts;
+    function mark(text, tok) {
+      const i = tok ? text.toLowerCase().indexOf(tok) : -1;
+      if (i < 0) return el('b', { text: text });
+      return el('b', {}, [text.slice(0, i), el('mark', { text: text.slice(i, i + tok.length) }), text.slice(i + tok.length)]);
+    }
+    function open() { sug.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+    function close() { sug.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); act = -1; }
+    function hi() {
+      [...sug.querySelectorAll('.px-sug-r')].forEach((r, i) => { r.classList.toggle('on', i === act); r.setAttribute('aria-selected', String(i === act)); });
+      if (act >= 0) input.setAttribute('aria-activedescendant', pre + act); else input.removeAttribute('aria-activedescendant');
+    }
+    function pick(i) { const it = items[i]; if (!it) return; close(); onPick(it); }
+    function run() {
+      const raw = input.value.trim().toLowerCase();
+      const toks = raw.split(/\s+/).filter(Boolean).map(X().norm).filter(Boolean);
+      sug.textContent = ''; items = []; act = -1;
+      if (!toks.length) { close(); return; }
+      let all;
+      if (toks.length === 1 && toks[0].length <= 2) {
+        // 1～2 個字：只列「型號開頭」符合的，短的排前面
+        all = P.items.filter((it) => K(it.model).indexOf(toks[0]) === 0).sort((a, b) => a.model.length - b.model.length || a.model.localeCompare(b.model));
+      } else {
+        all = X().rank(P.items, toks, (it) => [[it.model, 2], [it.name, 1], [it.cat, 1]], 200).map((h) => Object.assign({ _fz: h.m.fuzzy }, h.it));
+      }
+      if (!all.length) { sug.appendChild(el('div', { class: 'px-sug-more', text: '沒有符合的型號' })); open(); return; }
+      items = all.slice(0, 8);
+      items.forEach((it, i) => {
+        const stk = P.hasStock ? (it.stock === null || it.stock === undefined ? el('span', { class: 'px-sug-s muted', text: '—' }) : el('span', { class: 'px-sug-s ' + (it.stock < 10 ? 'bad' : 'ok'), text: '庫存 ' + it.stock })) : null;
+        const added = inBasket(it.model) ? el('span', { class: 'px-sug-in', text: '✓ 已在清單' }) : null;
+        const row = el('div', { class: 'px-sug-r', role: 'option', id: pre + i, 'aria-selected': 'false' }, [
+          el('span', { class: 'px-sug-t' }, [mark(it.model, raw.split(/\s+/)[0]), it._fz ? el('span', { class: 'fuzzy', text: '相近' }) : null, el('span', { class: 'muted small', text: it.name || '' })]),
+          el('span', { class: 'px-sug-rt' }, [added, stk])]);
+        row.addEventListener('mousedown', (e) => { e.preventDefault(); pick(i); });
+        sug.appendChild(row);
+      });
+      if (all.length > 8) sug.appendChild(el('div', { class: 'px-sug-more', text: '還有 ' + (all.length - 8) + ' 個…再多打幾個字　｜　↑↓ 選，Enter 確定' }));
+      open();
+    }
+    input.addEventListener('input', () => { clearTimeout(ts); ts = setTimeout(run, 60); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' && !sug.hidden && items.length) { e.preventDefault(); act = (act + 1) % items.length; hi(); }
+      else if (e.key === 'ArrowUp' && !sug.hidden && items.length) { e.preventDefault(); act = (act - 1 + items.length) % items.length; hi(); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (act >= 0) pick(act); else { close(); if (onEnter) onEnter(items); } }
+      else if (e.key === 'Escape' && !sug.hidden) { e.stopPropagation(); close(); }
+    });
+    input.addEventListener('blur', () => setTimeout(close, 120));
+    input.addEventListener('focus', () => { if (input.value.trim()) run(); });
+    return { refresh: run, close: close };
+  }
+
   /* ---------- 挑選清單＋匯出 Excel ---------- */
 
   function drawBar() {
@@ -166,8 +177,8 @@
     barEl.textContent = '';
     barEl.appendChild(el('span', { class: 'px-bar-n' }, ['已選 ', el('b', { text: String(basket.length) }), ' 個型號']));
     barEl.appendChild(el('button', { class: 'px-bar-l', type: 'button', text: '看清單', onclick: listDlg }));
-    barEl.appendChild(el('button', { class: 'px-bar-l', type: 'button', text: '＋ 貼上多個型號', onclick: pasteDlg }));
-    barEl.appendChild(el('button', { class: 'px-bar-go', type: 'button', text: '匯出 Excel', onclick: () => { if (!basket.length) { X().toast('先在卡片上按「＋ 加入清單」，或貼上多個型號'); return; } exportDlg(); } }));
+    barEl.appendChild(el('button', { class: 'px-bar-l', type: 'button', text: '＋ 加入多個型號', onclick: pasteDlg }));
+    barEl.appendChild(el('button', { class: 'px-bar-go', type: 'button', text: '匯出 Excel', onclick: () => { if (!basket.length) { X().toast('先在卡片上按「＋ 加入清單」，或按「＋ 加入多個型號」'); return; } exportDlg(); } }));
   }
   function toggle(m, btn) {
     const i = basket.findIndex((x) => K(x) === K(m));
@@ -189,26 +200,53 @@
     return close;
   }
 
-  /** 貼上一串型號（客人 LINE 傳來的）：一行一個，也接受逗號、空白、Tab */
+  /** 加入多個型號：打字跳出建議、點一下就加入（可以連續加）；也可以一次貼上一整串（客人 LINE 傳來的） */
   function pasteDlg() {
     const el = X().el;
-    const ta = el('textarea', { rows: '7', class: 'px-ta', placeholder: '一行一個型號，例如：\nSM58S\nSE215SPE-A\nMV7X', 'aria-label': '型號' });
+    const inp = el('input', { type: 'search', class: 'sv-q', placeholder: '打型號，點一下就加入（可以一直加）', maxlength: '60', autocomplete: 'off', autocapitalize: 'off', enterkeyhint: 'done', 'aria-label': '搜尋型號加入清單' });
+    const sug = el('div', { class: 'px-sug', role: 'listbox', 'aria-label': '可能的型號', hidden: true });
+    const got = el('div', { class: 'px-got', 'aria-live': 'polite' });
+    const added = [];
+    function drawGot() {
+      got.textContent = '';
+      if (!added.length) { got.appendChild(el('p', { class: 'muted small', text: '這次還沒加入。清單目前共 ' + basket.length + ' 個型號。' })); return; }
+      got.appendChild(el('p', { class: 'small', text: '這次加入 ' + added.length + ' 個（清單共 ' + basket.length + ' 個）：' }));
+      got.appendChild(el('div', { class: 'px-got-chips' }, added.map((m) => el('span', { class: 'px-got-c' }, [m, el('button', { type: 'button', class: 'px-got-x', text: '✕', 'aria-label': '移除 ' + m, onclick: () => {
+        const i = basket.findIndex((x) => K(x) === K(m)); if (i >= 0) basket.splice(i, 1);
+        added.splice(added.indexOf(m), 1); drawGot(); drawBar(); if (render.redraw) render.redraw();
+      } })]))));
+    }
+    function addOne(it) {
+      if (inBasket(it.model)) X().toast(it.model + ' 已經在清單裡了');
+      else { basket.push(it.model); added.push(it.model); drawBar(); if (render.redraw) render.redraw(); }
+      inp.value = ''; drawGot(); inp.focus();
+    }
+    attachSuggest(inp, sug, addOne, (items) => {
+      // 沒選就按 Enter：剛好是某個型號就加它，不然加第一個建議
+      const exact = findItem(inp.value.trim());
+      if (exact) addOne(exact); else if (items && items[0]) addOne(items[0]);
+    });
+    // 一次貼上一整串
+    const ta = el('textarea', { rows: '5', class: 'px-ta', placeholder: '一行一個型號，例如：\nSM58S\nSE215SPE-A\nMV7X', 'aria-label': '一次貼上多個型號' });
     const out = el('div', { 'aria-live': 'polite' });
-    const go = el('button', { class: 'btn btn-primary', type: 'button', text: '加入清單' });
-    let close;
-    go.addEventListener('click', () => {
+    const goPaste = el('button', { class: 'btn btn-outline', type: 'button', text: '把貼上的全部加入' });
+    goPaste.addEventListener('click', () => {
       const toks = ta.value.split(/[\n\r,，、;；\t ]+/).map((x) => x.trim()).filter(Boolean);
       const miss = []; let add = 0;
-      toks.forEach((tk) => { const it = findItem(tk); if (!it) { miss.push(tk); return; } if (!inBasket(it.model)) { basket.push(it.model); add++; } });
-      drawBar(); if (render.redraw) render.redraw();
-      if (!miss.length) { close(); X().toast('加入 ' + add + ' 個型號'); return; }
+      toks.forEach((tk) => { const it = findItem(tk); if (!it) { miss.push(tk); return; } if (!inBasket(it.model)) { basket.push(it.model); added.push(it.model); add++; } });
+      drawBar(); drawGot(); if (render.redraw) render.redraw();
       out.textContent = '';
-      out.appendChild(el('p', { class: 'small', text: '加入 ' + add + ' 個。找不到 ' + miss.length + ' 個（可能型號打錯，或價格表沒有）：' }));
-      out.appendChild(el('p', { class: 'warn small', text: miss.join('、') }));
+      out.appendChild(el('p', { class: 'small', text: '加入 ' + add + ' 個' + (toks.length - add - miss.length ? '（' + (toks.length - add - miss.length) + ' 個本來就在清單）' : '') + (miss.length ? '；找不到 ' + miss.length + ' 個（型號打錯，或價格表沒有）：' : '') }));
+      if (miss.length) out.appendChild(el('p', { class: 'warn small', text: miss.join('、') }));
       ta.value = miss.join('\n');
     });
-    close = modal('貼上多個型號', [ta, out, el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', type: 'button', text: '關閉', onclick: () => close() }), go])]);
-    ta.focus();
+    drawGot();
+    let close;
+    close = modal('加入多個型號', [
+      el('div', { class: 'px-sugwrap' }, [inp, sug]), got,
+      el('details', { class: 'px-pastebox' }, [el('summary', { text: '或一次貼上一整串（客人傳來的型號清單）' }), ta, goPaste, out]),
+      el('div', { class: 'mact' }, [el('button', { class: 'btn btn-primary', type: 'button', text: '完成', onclick: () => close() })])]);
+    inp.focus();
   }
 
   function listDlg() {
