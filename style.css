@@ -991,3 +991,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 .rv-pend{min-height:0;font-size:13px;color:#555}
 .rv-pend.on{padding:4px 0}
 .rv-pend.bad{color:#B3261E;font-weight:700}
+.rv-fail{font-size:13px}
+.rv-fail.on{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#B3261E;font-weight:700;padding:6px 10px;background:#FDECEA;margin:6px 0}
+.rv-failbox{display:grid;gap:8px;margin-top:6px}
+.rv-failrow{border-top:1px solid #eee;padding-top:8px;display:grid;gap:6px}
+.rv-failact{display:flex;gap:6px;flex-wrap:wrap}

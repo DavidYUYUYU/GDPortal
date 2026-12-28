@@ -349,6 +349,7 @@
 
   async function openBatch(id) {
     try { B = await X().api('recv.get', { id: id }); } catch (e) { paint([header(id), X().el('p', { class: 'warn', text: '載入失敗：' + e.message })]); return; }
+    loadFails();
     if (!cur || !B.lines.some((l) => l.model === cur)) { const n = B.lines.find((l) => !l.noSn && l.got < l.qty) || B.lines[0]; cur = n ? n.model : ''; }
     renderBatch();
   }
@@ -441,6 +442,7 @@
     wrap.appendChild(msg);
     wrap._msg = msg;
     const pend = el('div', { class: 'rv-pend', 'aria-live': 'polite' }); wrap.appendChild(pend); wrap._pend = pend;
+    const fl = el('div', { class: 'rv-fail', 'aria-live': 'polite' }); wrap.appendChild(fl); wrap._fail = fl; setTimeout(updFail, 0);
     // 最近的結果：固定高度（最近 3 筆），掃描時不會把下面的版面推來推去
     const log = el('div', { class: 'rv-c-last', 'aria-label': '最近掃描結果' });
     wrap.appendChild(log); wrap._log = log;
@@ -449,7 +451,7 @@
     drawLog(wrap);
     wrap.appendChild(el('details', { class: 'help' }, [el('summary', { text: '使用說明：掃箱號入庫' })].concat([
       '1. 對準外箱上「(00)」開頭的大條碼（箱號），嗶一聲就是那一箱到了；混裝箱會一次算進所有型號。',
-      '2. 手機按「📷 用鏡頭掃箱號」，把條碼放進框裡，按下面大大的「掃描」：按一下讀一箱、按住不放就連續讀，放開就停。只讀框裡的條碼，棧板上旁邊的箱子入鏡也不會讀錯。想要對準就自動讀，可以切到上面的「自動連續」（會記住）。一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃（槍有沒有設定掃完送 Enter 都可以，也不用先點輸入框）。同一箱一直對著不會重複算。兩台手機或電腦一起用時，掃到「已掃過」會先跟雲端核對，別台改回未到的箱子會直接算到貨。掃入會「嗶嗶」並閃綠色 ✓；重複或錯誤是「嘟—嘟—嘟」閃紅色 ✗。沒聲音的話：把手機音量調大（媒體音量），iPhone 開靜音模式通常也會響。',
+      '2. 手機按「📷 用鏡頭掃箱號」，把條碼放進框裡，按下面大大的「掃描」：按一下讀一箱、按住不放就連續讀，放開就停。只讀框裡的條碼，棧板上旁邊的箱子入鏡也不會讀錯。想要對準就自動讀，可以切到上面的「自動連續」（會記住）。一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃（槍有沒有設定掃完送 Enter 都可以，也不用先點輸入框）。同一箱一直對著不會重複算。掃錯（已經掃過、或不在這批明細）不會停下來：失敗聲＋紅字、這次不算，記在「掃入失敗」；按「完成入庫」時會列出來，真的要算的再補登記，不小心掃錯的直接完成就好。',
       '3. 同一箱掃第二次、或掃到明細裡沒有的箱子：會「嗶嗶」並停下來（鏡頭和掃描槍都一樣）。按「不要，繼續掃」就略過；真的要入庫按「確定」：重複的會多算一次數量、記「重複登記」；明細外的可以填型號和數量。掃錯按「↩ 復原上一箱」。',
       '4. 掃到棧板號（1004… 開頭）會問要不要整板確認：整板沒拆、確定都在才按。',
       '5. 有破損或短少：展開棧板、點那一箱，選「破損」或「短少」並填實到數量。',
@@ -646,9 +648,62 @@
   }
   /** 重複：提醒馬上跳（不等雲端）；同時在背景問雲端，別台已經改回未到的話，提醒自動收掉、直接算到貨 */
   function dupNow(code, c) {
-    const r = dupPrompt(code, c);
+    S().beep(false);
+    const r = logC(false, '✗ 已經掃過，這次沒算：…' + code.slice(-6) + '（' + c.items.map((x) => x.model + ' ×' + x.qty).join('、') + '）');
+    addFail(code, 'dup', c.items.map((x) => x.model + ' ×' + x.qty).join('、'));
     r.later = dupLater(code, c, r);
     return r;
+  }
+  /* ---------- 掃入失敗清單：掃錯不停下來，記在這裡，按「完成」時再列出來確認 ---------- */
+  let fails = [];
+  const failKey = () => 'gd_recv_fail_' + (B ? B.id : '');
+  function loadFails() { try { fails = JSON.parse(localStorage.getItem(failKey()) || '[]') || []; } catch (e) { fails = []; } }
+  function saveFails() { try { if (fails.length) localStorage.setItem(failKey(), JSON.stringify(fails.slice(0, 200))); else localStorage.removeItem(failKey()); } catch (e) { /* 存不了就只留在這次 */ } updFail(); }
+  function addFail(code, kind, what) {
+    const now = new Date(), t = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    const old = fails.find((f) => f.code === code && f.kind === kind);
+    if (old) { old.n = (old.n || 1) + 1; old.at = t; } else fails.unshift({ code: code, kind: kind, what: what || '', at: t, n: 1 });
+    saveFails();
+  }
+  function dropFail(code) { fails = fails.filter((f) => f.code !== code); saveFails(); }
+  function updFail() {
+    const p = cPanel && cPanel._fail; if (!p) return;
+    p.textContent = '';
+    if (!fails.length) { p.className = 'rv-fail'; return; }
+    p.className = 'rv-fail on';
+    p.appendChild(X().el('span', { text: '✗ 掃入失敗 ' + fails.length + ' 筆（沒算進數量；按「完成」時會再列出來）' }));
+    p.appendChild(X().el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: '查看', onclick: () => failDialog() }));
+  }
+  /** 失敗清單（可單獨看，也嵌在「完成入庫」裡） */
+  function failBox(onChange) {
+    const el = X().el, box = el('div', { class: 'rv-failbox' });
+    const draw = () => {
+      box.textContent = '';
+      if (!fails.length) { box.appendChild(el('p', { class: 'small ok', text: '沒有掃入失敗的箱子' })); return; }
+      box.appendChild(el('p', { class: 'small', text: '下面這些剛剛掃了但沒算進數量。不小心掃錯的不用管；真的要算的，按右邊的按鈕補登記。' }));
+      fails.forEach((f) => {
+        const msg = el('span', { class: 'small warn' });
+        const why = f.kind === 'dup' ? '已經掃過' + (f.what ? '（' + f.what + '）' : '') : '不在這批明細';
+        let form = null, btn;
+        if (f.kind === 'dup') btn = el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: '再登記一次（多算）' });
+        else { form = extraForm(f.code); btn = el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: '登記成明細外' }); }
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try { if (f.kind === 'dup') await forceDup(f.code); else await forceExtra(f.code, form); dropFail(f.code); draw(); if (onChange) onChange(); }
+          catch (e) { btn.disabled = false; msg.textContent = e.message; }
+        });
+        const x = el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: '掃錯，刪掉', onclick: () => { dropFail(f.code); draw(); if (onChange) onChange(); } });
+        box.appendChild(el('div', { class: 'rv-failrow' }, [
+          el('div', {}, [el('b', { text: (f.kind === 'dup' ? '…' + f.code.slice(-6) : f.code) }), el('span', { class: 'small', text: '　' + why + '・' + f.at + (f.n > 1 ? '・掃了 ' + f.n + ' 次' : '') })]),
+          form, el('div', { class: 'rv-failact' }, [btn, x]), msg]));
+      });
+    };
+    draw(); box._draw = draw;
+    return box;
+  }
+  function failDialog() {
+    const el = X().el;
+    modal('掃入失敗 ' + fails.length + ' 筆', [failBox(), el('div', { class: 'mact' }, [el('button', { class: 'btn btn-primary', text: '關閉', onclick: () => { closeModal(); redrawCartons(true); } })])]);
   }
   async function dupLater(code, c, warn) {
     if (cq.some((j) => j.code === code)) return null;   // 這台剛掃、還在排隊上傳：一定是重複，不用問
@@ -658,6 +713,7 @@
     // 雲端是「未到」（別台改回未到了）→ 剛剛那一下已經在雲端算到貨
     try { B = await X().api('recv.get', { id: B.id }, { silent: true }); } catch (e) { /* 下次再讀 */ }
     cLast = cLast.filter((x) => x !== warn);
+    dropFail(code);
     S().beep(true);
     const st = cStats(), c2 = B.cartons.find((x) => x.carton === code) || c;
     const out = logC(true, '✓ 第 ' + st.got + ' / ' + st.all + ' 箱　…' + code.slice(-6) + '：' + c2.items.map((x) => x.model + ' ×' + x.qty).join('、') + '（這箱之前被改回未到，已同步）', code);
@@ -691,10 +747,8 @@
         add: { label: '整板 ' + pend.length + ' 箱全部確認到貨', fn: () => palletConfirm(code) } };
     }
     S().beep(false);
-    const r = logC(false, '✗ 這箱不在這批明細裡：' + code + '（可能是別批的貨，先放旁邊）。真的要入庫的話，填型號、數量後按確定');
-    r.pause = true;
-    r.formEl = extraForm(code);
-    r.confirm = { label: '確定登記成明細外', fn: () => forceExtra(code, r.formEl) };
+    const r = logC(false, '✗ 不在這批明細，沒算：' + code + '（可能是別批的貨，先放旁邊）');
+    addFail(code, 'extra');
     return r;
   }
   function logC(ok, text, carton) { const r = { ok: ok, text: text, carton: carton || '' }; cLast.unshift(r); cLast = cLast.slice(0, 20); if (!ok) updInPlace(); return r; }
@@ -779,6 +833,7 @@
           if (r.dup) {
             const e = cLast.find((x) => x.carton === r.code && x.ok);
             if (e) { e.ok = false; e.text = '⚠ …' + r.code.slice(-6) + ' 別台已經掃過（' + (r.by || '') + (r.at ? ' ' + r.at : '') + '），這次不重複算'; }
+            { const cc = B.cartons.find((x) => x.carton === r.code); addFail(r.code, 'dup', cc ? cc.items.map((x) => x.model + ' ×' + x.qty).join('、') : ''); }
             S().beep(false); X().toast('…' + r.code.slice(-6) + ' 已經被 ' + (r.by || '別人') + (r.at ? '（' + r.at + '）' : '') + ' 掃過了，這次不重複算'); need = true;
           }
         });
@@ -1051,6 +1106,8 @@
   async function finishForm() {
     const el = X().el;
     if (queue.length) { X().toast('還有 ' + queue.length + ' 個序號在送出，等一下再按'); flush(); return; }
+    if (cq.length || cBusy) { X().toast('還有 ' + cq.length + ' 箱在上傳，傳完會自動打開'); await waitQ(); }
+    if (B.cartons && B.cartons.length) loadFails();
     const short = B.lines.filter((l) => l.got < l.qty), over = B.lines.filter((l) => l.got > l.qty);
     const upd = el('input', { type: 'checkbox' }); upd.checked = !short.length;
     const go = el('button', { class: 'btn btn-primary', text: short.length ? '先入庫已到的' : '完成入庫' });
@@ -1059,11 +1116,15 @@
       try {
         const r = await X().api('recv.finish', { id: B.id, updateOrders: B.orders.length ? upd.checked : false });
         closeModal();
+        fails = []; saveFails();
         X().toast(r.status + (r.orderMsg ? '；' + r.orderMsg : ''));
         openBatch(B.id);
       } catch (e) { X().toast(e.message); go.disabled = false; }
     });
+    // 剛剛掃入失敗的：先列出來；補登記後數量會變，重新打開這個視窗
+    const fb = fails.length ? failBox(async () => { try { B = await X().api('recv.get', { id: B.id }, { silent: true }); } catch (e) { /* 照舊 */ } closeModal(); finishForm(); }) : null;
     modal('完成入庫 ' + B.id, [
+      fb ? el('div', { class: 'sv-hit miss' }, [el('b', { text: '剛剛掃入失敗 ' + fails.length + ' 筆' }), fb]) : null,
       el('p', { class: 'small', text: '實到 ' + B.got + ' / 應到 ' + B.qty + ' 台' }),
       short.length ? el('div', { class: 'sv-hit miss' }, [el('b', { text: '短少' }), el('span', { class: 'small', text: short.map((l) => l.model + ' 少 ' + (l.qty - l.got)).join('、') })]) : el('div', { class: 'sv-hit ok' }, [el('b', { text: '全部到齊' })]),
       over.length ? el('div', { class: 'sv-hit' }, [el('b', { text: '多到' }), el('span', { class: 'small', text: over.map((l) => l.model + ' 多 ' + (l.got - l.qty)).join('、') })]) : null,
