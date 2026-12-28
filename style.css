@@ -996,3 +996,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 .rv-failbox{display:grid;gap:8px;margin-top:6px}
 .rv-failrow{border-top:1px solid #eee;padding-top:8px;display:grid;gap:6px}
 .rv-failact{display:flex;gap:6px;flex-wrap:wrap}
+.btn-danger{background:#B3261E;color:#fff;border:1px solid #B3261E}
+.btn-danger:disabled{background:#e6b8b4;border-color:#e6b8b4;color:#fff;cursor:not-allowed}
+.rv-more{display:flex;gap:16px;flex-wrap:wrap}
+.rv-more .rv-del{color:#B3261E}

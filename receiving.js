@@ -394,7 +394,8 @@
       el('button', { class: 'btn btn-ghost', text: '寄信', onclick: mailForm }),
       ed ? el('button', { class: 'btn btn-primary big', text: '完成入庫', onclick: finishForm }) : null
     ]));
-    if (ed) kids.push(el('div', { class: 'rv-more' }, [el('button', { class: 'copy', text: '作廢這張到貨單', onclick: voidForm })]));
+    if (ed || B.canDelete) kids.push(el('div', { class: 'rv-more' }, [ed ? el('button', { class: 'copy', text: '作廢這張到貨單', onclick: voidForm }) : null,
+      B.canDelete ? el('button', { class: 'copy rv-del', text: '🗑 刪除這張到貨單', onclick: deleteForm }) : null]));
     paint(kids);
     const inp = box.querySelector('.rv-scan'); if (inp) inp.focus();
   }
@@ -1142,6 +1143,33 @@
     });
     modal('作廢 ' + B.id, [el('p', { class: 'small', text: '已掃的 ' + B.got + ' 個序號會一起刪掉。' }), field('原因', why),
       el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])]);
+  }
+
+  /** 刪除：要輸入 delete 才能按（不能復原；作廢會留紀錄，刪除是整張不見） */
+  function deleteForm() {
+    const el = X().el;
+    const nC = (B.cartons || []).length, nS = (B.serials || []).length;
+    const inp = el('input', { maxlength: '20', placeholder: '輸入 delete', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': '輸入 delete 確認刪除' });
+    const msg = el('p', { class: 'warn small', role: 'alert' });
+    const go = el('button', { class: 'btn btn-danger', text: '永久刪除', disabled: true });
+    inp.addEventListener('input', () => { go.disabled = inp.value.trim().toLowerCase() !== 'delete'; });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !go.disabled) go.click(); });
+    go.addEventListener('click', async () => {
+      go.disabled = true; msg.textContent = '刪除中…';
+      try {
+        await waitQ();
+        const r = await X().api('recv.delete', { id: B.id, confirm: inp.value.trim() });
+        try { localStorage.removeItem('gd_recv_fail_' + B.id); } catch (e) { /* 沒存過 */ }
+        closeModal(); X().toast('已刪除 ' + r.id); B = null; openList();
+      } catch (e) { msg.textContent = e.message; go.disabled = false; }
+    });
+    modal('刪除到貨單 ' + B.id, [
+      el('div', { class: 'sv-hit miss' }, [el('b', { text: '刪除後不能復原' }),
+        el('span', { class: 'small', text: '這張到貨單的明細' + (nC ? '、' + nC + ' 箱箱號和掃描紀錄' : '') + (nS ? '、' + nS + ' 個序號' : '') + '會全部刪掉。（只是不要這張、想留紀錄的話，用「作廢」）' })]),
+      (B.status === '已完成' || B.status === '部分入庫') && (B.orders || []).length ? el('p', { class: 'warn small', text: '這張已經「' + B.status + '」：刪除不會改回訂貨單 ' + B.orders.join('、') + ' 的到貨狀態，請自己確認。' }) : null,
+      field('確認刪除，請輸入 delete', inp), msg,
+      el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])]);
+    setTimeout(() => inp.focus(), 50);
   }
 
   /* ---------- 匯出 Excel／寄信 ---------- */
