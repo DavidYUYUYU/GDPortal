@@ -882,3 +882,14 @@ canvas.dc-img{max-width:100%;height:auto;display:block}
 .px-2col input{width:100%;min-width:0;box-sizing:border-box}
 .px-2col .field{min-width:0}
 .px-modal .warn:empty{margin:0}
+/* v1.14.1 查價：打字時的建議清單 */
+.px-sugwrap{position:relative}
+.px-sug{position:absolute;left:0;right:0;top:100%;z-index:30;background:#fff;border:1px solid #bbb;border-top:0;box-shadow:0 6px 18px rgba(0,0,0,.12);max-height:60vh;overflow:auto}
+.px-sug[hidden]{display:none}
+.px-sug-r{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid #eee;cursor:pointer}
+.px-sug-r:first-child{border-top:0}
+.px-sug-r:hover,.px-sug-r.on{background:#F1F3F5}
+.px-sug-t{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
+.px-sug-t b{font-size:15px}.px-sug-t mark{background:#FFF0A8;color:inherit;padding:0}
+.px-sug-s{font-size:12px;white-space:nowrap}.px-sug-s.ok{color:#1B7A3A}.px-sug-s.bad{color:#B3261E}
+.px-sug-more{padding:8px 12px;font-size:12px;color:#666;border-top:1px solid #eee}
