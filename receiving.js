@@ -644,19 +644,25 @@
     r.confirm = { label: '確定再登記一次', fn: () => forceDup(code) };
     return r;
   }
-  /** 這台記得「掃過了」→ 先問後端（別台可能已經改回未到）；後端說還沒到，就直接算這次到貨 */
-  async function verifyDup(code, c) {
-    await waitQ();
+  /** 重複：提醒馬上跳（不等雲端）；同時在背景問雲端，別台已經改回未到的話，提醒自動收掉、直接算到貨 */
+  function dupNow(code, c) {
+    const r = dupPrompt(code, c);
+    r.later = dupLater(code, c, r);
+    return r;
+  }
+  async function dupLater(code, c, warn) {
+    if (cq.some((j) => j.code === code)) return null;   // 這台剛掃、還在排隊上傳：一定是重複，不用問
     let r;
-    try { r = await X().api('recv.carton', { id: B.id, code: code }, { silent: true }); } catch (e) { return dupPrompt(code, c); }
-    if (r.dup || r.type !== 'carton') {
-      if (r.at) { c.at = r.at; c.by = r.by || c.by; }
-      return dupPrompt(code, c);
-    }
+    try { r = await X().api('recv.carton', { id: B.id, code: code }, { silent: true }); } catch (e) { return null; }
+    if (r.dup || r.type !== 'carton') { if (r.at) { c.at = r.at; c.by = r.by || c.by; } return null; }
+    // 雲端是「未到」（別台改回未到了）→ 剛剛那一下已經在雲端算到貨
     try { B = await X().api('recv.get', { id: B.id }, { silent: true }); } catch (e) { /* 下次再讀 */ }
+    cLast = cLast.filter((x) => x !== warn);
     S().beep(true);
     const st = cStats(), c2 = B.cartons.find((x) => x.carton === code) || c;
     const out = logC(true, '✓ 第 ' + st.got + ' / ' + st.all + ' 箱　…' + code.slice(-6) + '：' + c2.items.map((x) => x.model + ' ×' + x.qty).join('、') + '（這箱之前被改回未到，已同步）', code);
+    cPause = false;        // 掃描槍的提醒也收掉
+    const pm = cPanel && cPanel._msg; if (pm) { pm.className = 'rv-msg'; pm.textContent = ''; }
     redrawCartons(true);
     return out;
   }
@@ -666,7 +672,7 @@
     if (!editable()) return { ok: false, text: '這張到貨單已經「' + B.status + '」，不能再掃' };
     const c = B.cartons.find((x) => x.carton === code);
     if (c) {
-      if (c.st) return verifyDup(code, c);   // 一律問後端：別台可能剛改回未到
+      if (c.st) return dupNow(code, c);
       c.st = '已到'; c.at = '剛剛'; c.items.forEach((x) => { x.got = x.qty; });
       B.lines.forEach((l) => { c.items.forEach((x) => { if (key(x.model) === key(l.model)) l.got += x.qty; }); });
       cq.push({ code: code }); cSend();
@@ -705,7 +711,7 @@
   }
   async function waitQ() { while (cBusy || cq.length) await new Promise((r) => setTimeout(r, 150)); }
   async function forceDup(code) {
-    await waitQ();
+    if (cq.some((j) => j.code === code)) await waitQ();   // 只有這箱還在排隊時才要等
     const r = await X().api('recv.carton', { id: B.id, code: code, force: true }, { silent: true });
     const c = B.cartons.find((x) => x.carton === code);
     if (c) {

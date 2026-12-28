@@ -184,7 +184,7 @@
         else { msg.textContent = '這張照片讀不到條碼：靠近一點、讓條碼橫放在畫面中間、對焦清楚再拍一次'; msg.className = 'small sv-cammsg bad'; }
       } catch (e) { msg.textContent = '讀不了照片：' + e.message; msg.className = 'small sv-cammsg bad'; }
     });
-    let stream = null, timer = 0, closed = false, lastCode = '', lastAt = 0, busy = false, paused = false;
+    let pauseSeq = 0, stream = null, timer = 0, closed = false, lastCode = '', lastAt = 0, busy = false, paused = false;
     const done = () => {
       if (closed) return;
       closed = true; clearTimeout(timer); camStop = null; flashFn = null;
@@ -272,6 +272,9 @@
         const yes = el('button', { class: 'btn btn-primary big sv-camyes', text: r.confirm.label });
         yes.addEventListener('click', async () => { yes.disabled = true; try { const t = await r.confirm.fn(); resume(t && t.text ? t.text : ''); if (t && t.text) msg.className = 'small sv-cammsg ' + (t.ok === false ? 'bad' : 'ok'); } catch (e) { yes.disabled = false; msg.textContent = e.message; } });
         act.appendChild(el('div', { class: 'sv-camchoice' }, [el('button', { class: 'btn btn-outline big', text: r.cancelLabel || '不要，繼續掃', onclick: () => resume() }), yes]));
+        // 背景核對完發現不用問了（例如別台已改回未到、這次直接算到貨）：提醒自動收掉
+        const pid = ++pauseSeq;
+        if (r.later && r.later.then) r.later.then((x) => { if (!x || closed || !paused || pid !== pauseSeq) return; resume(x.text); msg.className = 'small sv-cammsg ok'; }).catch(() => {});
         return;
       }
       if (r.add) {
