@@ -85,8 +85,8 @@
     paint([header(),
       el('div', { class: 'sv-stats' }, [stat(open.length, '進行中'), stat(L.orders.filter((o) => !o.recv).length, '已下訂待到貨'), stat(L.batches.filter((b) => b.status === '已完成').length, '已完成')]),
       el('div', { class: 'panel sv-body' }, [
-        L.canEdit ? el('button', { class: 'btn btn-primary rv-box', text: '📦 拍外箱標籤（自動認型號、一次讀整箱序號）', onclick: () => listBox_() }) : null,
-        L.canEdit ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline', text: '＋ 新到貨單（從訂貨單／Excel／手動）', onclick: newForm })]) : null,
+        L.canEdit ? el('button', { class: 'btn btn-primary rv-box', text: '＋ 新到貨單（出貨明細／訂貨單／Excel／手動）', onclick: newForm }) : null,
+        L.canEdit ? el('div', { class: 'admin-act' }, [el('button', { class: 'copy', text: '📦 拍外箱標籤讀整張序號（照片，備用）', onclick: () => listBox_() })]) : null,
         el('div', { class: 'sv-qrow' }, [find, el('button', { class: 'btn btn-outline', text: '查', onclick: doFind })]), findOut,
         el('div', { class: 'label', text: '到貨單' }), qi, listBox
       ])]);
@@ -376,15 +376,16 @@
         el('span', { class: 'rv-line-n' + (l.got > l.qty ? ' over' : ''), text: l.got + ' / ' + l.qty + (B.cartons && B.cartons.length && l.sn ? '（序號 ' + l.sn + '）' : '') })
       ]));
     });
-    // 拍外箱：放最上面，會自動認型號，不用先選；不能掃時寫原因
-    const boxBtn = ed ? el('button', { class: 'btn btn-primary rv-box', text: '📦 拍外箱標籤（一次讀整箱序號，自動認型號）', onclick: () => boxPhoto() })
+    // 主要用即時掃條碼（掃描槍或鏡頭）；拍外箱標籤讀整張序號放到下面當備用；不能掃時寫原因
+    const boxBtn = ed ? null
       : el('p', { class: 'sv-hit', text: B.status === '作廢' ? '這張到貨單已作廢，不能再掃。' : B.status === '已完成' ? '這張到貨單已完成，不能再掃。要補掃請建新的到貨單。' : '你的帳號只能看，不能掃。' });
     const hasC = B.cartons && B.cartons.length;
     const kids = [header(B.id), head, el('div', { class: 'panel sv-body' }, [
       hasC ? cartonPanel() : boxBtn,
       el('div', { class: 'label', text: hasC ? '型號（實到＝掃到的箱子；要補掃序號再點型號）' : '型號（點一個，用掃描槍或鏡頭一台一台掃）' }), linesBox,
       ed ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline btn-sm', text: '＋ 加型號', onclick: () => lineForm(null) })]) : null,
-      scanPanel()
+      scanPanel(),
+      ed ? el('div', { class: 'admin-act' }, [el('button', { class: 'copy', text: '📦 拍外箱標籤讀整張序號（照片，備用）', onclick: () => boxPhoto() })]) : null
     ])];
     kids.push(el('div', { class: 'sendbar rv-bar' }, [
       el('span', { class: 'sendbar-t', text: '已入庫 ' + B.got + ' / ' + B.qty + ' 台' }),
@@ -418,7 +419,7 @@
     wrap.appendChild(el('div', { class: 'sl-bar rv-c-bar' }, [bar]));
     const msg = el('div', { class: 'rv-msg', 'aria-live': 'polite', 'aria-atomic': 'true' });
     if (ed) {
-      wrap.appendChild(el('button', { class: 'btn btn-primary rv-box', text: '📷 用鏡頭連續掃箱號（外箱 (00) 大條碼）', onclick: () => S().openCamera(onCarton, true) }));
+      wrap.appendChild(el('button', { class: 'btn btn-primary rv-box', text: '📷 用鏡頭掃箱號（對準就自動讀）', onclick: () => S().openCamera(onCarton, true, { noPhoto: true, title: '掃箱號' }) }));
       const inp = el('input', { type: 'search', class: 'sv-q sv-scan rv-scan rv-cscan', placeholder: '掃描槍掃箱號或棧板號，或輸入後按 Enter', 'aria-label': '掃箱號', autocomplete: 'off', inputmode: 'numeric', enterkeyhint: 'go' });
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const v = inp.value; inp.value = ''; const r = onCarton(v); showMsg(cPanel && cPanel._msg ? cPanel._msg : msg, r); } });
       wrap.appendChild(inp);
@@ -433,7 +434,7 @@
     }
     wrap.appendChild(el('details', { class: 'help' }, [el('summary', { text: '使用說明：掃箱號入庫' })].concat([
       '1. 對準外箱上「(00)」開頭的大條碼（箱號），嗶一聲就是那一箱到了；混裝箱會一次算進所有型號。',
-      '2. 手機按「📷 用鏡頭連續掃」可以一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃進輸入框。',
+      '2. 手機按「📷 用鏡頭掃箱號」：對準就自動讀，不用按拍照，一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃進輸入框。鏡頭一直停在同一箱不會重複算。',
       '3. 掃到明細裡沒有的箱子會「嗶嗶」警告；同一箱掃第二次不會重複算。掃錯按「↩ 復原上一箱」。',
       '4. 掃到棧板號（1004… 開頭）會問要不要整板確認：整板沒拆、確定都在才按。',
       '5. 有破損或短少：展開棧板、點那一箱，選「破損」或「短少」並填實到數量。',
@@ -625,7 +626,7 @@
       const inp = el('input', { type: 'search', class: 'sv-q sv-scan rv-scan', placeholder: '掃描槍掃序號（掃完自動下一台），或輸入後按 Enter', 'aria-label': '掃序號 ' + l.model, autocomplete: 'off', autocapitalize: 'off', enterkeyhint: 'go' });
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onCode(inp.value); inp.value = ''; } });
       const paste = el('button', { class: 'btn btn-outline', text: '貼上多筆', onclick: () => pasteForm(l, onCode) });
-      wrap.appendChild(el('div', { class: 'sv-qrow' }, [inp, el('button', { class: 'btn btn-outline sv-cam', text: '📷', 'aria-label': '用鏡頭掃', onclick: () => S().openCamera(onCode, true) }), paste]));
+      wrap.appendChild(el('div', { class: 'sv-qrow' }, [inp, el('button', { class: 'btn btn-outline sv-cam', text: '📷', 'aria-label': '用鏡頭掃', onclick: () => S().openCamera(onCode, true, { noPhoto: true, title: '掃序號：' + l.model }) }), paste]));
     }
     wrap.appendChild(msg);
     wrap.appendChild(chips);

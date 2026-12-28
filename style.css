@@ -926,3 +926,4 @@ canvas.dc-img{max-width:100%;height:auto;display:block}
 .rv-crow.bad .rv-crow-st{color:#B3261E;font-weight:700}
 @media (max-width:480px){.rv-ship-stats{grid-template-columns:repeat(2,1fr)}.rv-crow{grid-template-columns:64px 1fr auto}}
 .rv-ship-tbl th{white-space:nowrap}
+.rv-box{white-space:normal;line-height:1.35;height:auto;min-height:48px}

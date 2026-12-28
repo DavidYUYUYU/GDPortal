@@ -90,7 +90,8 @@
   }
 
   /** onCode(code) 回傳 { ok, text, add }：結果直接寫在鏡頭視窗裡（不會被蓋住）。keep=true：掃到一台繼續開著 */
-  async function openCamera(onCode, keep) {
+  async function openCamera(onCode, keep, opt) {
+    opt = opt || {};
     const el = X().el;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { X().toast('這個瀏覽器不能用鏡頭，請用掃描槍或手動輸入'); return; }
     const video = el('video', { class: 'sv-video', playsinline: true, muted: true, autoplay: true });
@@ -120,13 +121,15 @@
       closeCam();
     };
     stop.addEventListener('click', done);
-    camModal('掃條碼', [el('div', { class: 'sv-cambox' }, [video, el('span', { class: 'sv-aim' })]), msg, act, el('div', { class: 'mact' }, [shotBtn, shot, stop])]);
+    // noPhoto：只用即時掃描（到貨入庫用；不出現「改用拍照」）
+    camModal(opt.title || '掃條碼', [el('div', { class: 'sv-cambox' }, [video, el('span', { class: 'sv-aim' })]), msg, act, el('div', { class: 'mact' }, opt.noPhoto ? [stop] : [shotBtn, shot, stop])]);
     camStop = done;
     const got = (raw) => {
       const code = cleanCode(raw);
       if (!code) return;
       const now = Date.now();
-      if (code === lastCode && now - lastAt < 2500) return;   // 同一個條碼 2.5 秒內不重複
+      // 同一個條碼一直對著鏡頭：不重複觸發（要移開超過 2.5 秒、或掃了別的，再掃回來才會再算一次）
+      if (code === lastCode && now - lastAt < 2500) { lastAt = now; return; }
       lastCode = code; lastAt = now;
       const r = onCode(code) || { ok: true, text: '掃到：' + code };
       msg.textContent = r.text || ('掃到：' + code);
@@ -274,6 +277,6 @@
     return out;
   }
 
-  window.GDScan = { openCamera: function (onCode, keep) { return openCamera(onCode, keep); }, cleanCode: cleanCode, beep: beep, loadScript: loadScript,
+  window.GDScan = { openCamera: function (onCode, keep, opt) { return openCamera(onCode, keep, opt); }, cleanCode: cleanCode, beep: beep, loadScript: loadScript,
     stop: function () { if (camStop) camStop(); }, pickPhoto: pickPhoto, decodePhoto: decodePhoto, classify: classify, multiDecode: multiDecode, multiDecodeAll: multiDecodeAll };
 })();
