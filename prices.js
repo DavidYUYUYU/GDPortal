@@ -1,10 +1,15 @@
-/* GD 業務總入口 — 查價頁面 v1.4.0（國外落地價換算、國外平台連結、管理者手動新增價格；找不到時可查原因；開著超過 5 分鐘自動重讀）
+/* GD 業務總入口 — 查價頁面 v1.14.0（勾選型號一次匯出 Excel 給客人；國外落地價換算、國外平台連結、管理者手動新增價格；找不到時可查原因；開著超過 5 分鐘自動重讀）
  * 價格只存在記憶體（不寫進瀏覽器儲存），登出或關閉分頁就消失。
  */
 (function () {
   'use strict';
   const X = () => window.GDX;
   let box = null, q = '', showAdv = false;
+  // 挑選清單：只記型號（跟價格一樣只在記憶體，關掉分頁就沒了）；匯出時用當下的價格表重新對
+  const basket = [];
+  let barEl = null;
+  const K = (m) => X().norm(m);
+  const inBasket = (m) => basket.some((x) => K(x) === K(m));
 
   const money = (n) => (n === null || n === undefined || isNaN(n) ? '—' : 'NT$' + Math.round(n).toLocaleString('en-US'));
 
@@ -54,6 +59,13 @@
     if (P.canEdit) body.appendChild(el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline', text: '＋ 手動新增價格', onclick: () => editForm(form, null, q.trim()) })]));
     const list = el('div', { class: 'rows' });
     body.appendChild(list);
+    body.appendChild(el('details', { class: 'help' }, [el('summary', { text: '使用說明：一次匯出多個型號給客人' })].concat([
+      '1. 查到型號後按卡片上的「＋ 加入清單」；客人傳一整串型號時，按下方「＋ 貼上多個型號」直接貼（一行一個，逗號或空白分開也可以）。',
+      '2. 下方黑色條會顯示已選幾個；「看清單」可以調順序（↑）或移除。清單只在這個分頁，關掉就清空。',
+      '3. 按「匯出 Excel」：填客戶名稱、備註，勾要給客人的欄位。',
+      '4. 庫存可以給「實際數字」或「分級顯示」；分級的門檻和文字都能改、能加減（例：≥10 有貨、≥1 少量、0 需調貨）。設定會記在這台電腦。',
+      '5. 成本和毛利不會出現在 Excel；SI 價只有管理者能勾。價格表找不到的型號會在表格裡標示。'
+    ].map((t) => el('p', { class: 'small', text: t })))));
 
     function draw() {
       list.textContent = '';
@@ -71,7 +83,214 @@
     let t;
     input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { q = input.value; draw(); }, 150); });
     draw();
+    barEl = el('div', { class: 'px-bar', role: 'region', 'aria-label': '挑選清單' });
+    box.appendChild(barEl);
+    drawBar();
+    render.redraw = draw;
     input.focus();
+  }
+
+  /* ---------- 挑選清單＋匯出 Excel ---------- */
+
+  function drawBar() {
+    if (!barEl) return;
+    const el = X().el;
+    barEl.textContent = '';
+    barEl.appendChild(el('span', { class: 'px-bar-n' }, ['已選 ', el('b', { text: String(basket.length) }), ' 個型號']));
+    barEl.appendChild(el('button', { class: 'px-bar-l', type: 'button', text: '看清單', onclick: listDlg }));
+    barEl.appendChild(el('button', { class: 'px-bar-l', type: 'button', text: '＋ 貼上多個型號', onclick: pasteDlg }));
+    barEl.appendChild(el('button', { class: 'px-bar-go', type: 'button', text: '匯出 Excel', onclick: () => { if (!basket.length) { X().toast('先在卡片上按「＋ 加入清單」，或貼上多個型號'); return; } exportDlg(); } }));
+  }
+  function toggle(m, btn) {
+    const i = basket.findIndex((x) => K(x) === K(m));
+    if (i >= 0) basket.splice(i, 1); else basket.push(m);
+    if (btn) setBtn(btn, inBasket(m));
+    drawBar();
+  }
+  function setBtn(btn, on) { btn.textContent = on ? '✓ 已加入清單' : '＋ 加入清單'; btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', String(on)); }
+  function findItem(m) { const k = K(m); return X().prices().items.find((it) => K(it.model) === k) || null; }
+
+  function modal(title, kids) {
+    const el = X().el;
+    const close = () => bg.remove();
+    const bg = el('div', { class: 'drawer-bg', onclick: (e) => { if (e.target === bg) close(); } }, [
+      el('div', { class: 'modal px-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, [
+        el('div', { class: 'drawer-head' }, [el('h2', { text: title }), el('button', { class: 'icon-btn', text: '✕', 'aria-label': '關閉', onclick: close })])].concat(kids))]);
+    bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    document.body.appendChild(bg);
+    return close;
+  }
+
+  /** 貼上一串型號（客人 LINE 傳來的）：一行一個，也接受逗號、空白、Tab */
+  function pasteDlg() {
+    const el = X().el;
+    const ta = el('textarea', { rows: '7', class: 'px-ta', placeholder: '一行一個型號，例如：\nSM58S\nSE215SPE-A\nMV7X', 'aria-label': '型號' });
+    const out = el('div', { 'aria-live': 'polite' });
+    const go = el('button', { class: 'btn btn-primary', type: 'button', text: '加入清單' });
+    let close;
+    go.addEventListener('click', () => {
+      const toks = ta.value.split(/[\n\r,，、;；\t ]+/).map((x) => x.trim()).filter(Boolean);
+      const miss = []; let add = 0;
+      toks.forEach((tk) => { const it = findItem(tk); if (!it) { miss.push(tk); return; } if (!inBasket(it.model)) { basket.push(it.model); add++; } });
+      drawBar(); if (render.redraw) render.redraw();
+      if (!miss.length) { close(); X().toast('加入 ' + add + ' 個型號'); return; }
+      out.textContent = '';
+      out.appendChild(el('p', { class: 'small', text: '加入 ' + add + ' 個。找不到 ' + miss.length + ' 個（可能型號打錯，或價格表沒有）：' }));
+      out.appendChild(el('p', { class: 'warn small', text: miss.join('、') }));
+      ta.value = miss.join('\n');
+    });
+    close = modal('貼上多個型號', [ta, out, el('div', { class: 'mact' }, [el('button', { class: 'btn btn-outline', type: 'button', text: '關閉', onclick: () => close() }), go])]);
+    ta.focus();
+  }
+
+  function listDlg() {
+    const el = X().el;
+    const ul = el('div', { class: 'px-list' });
+    let close;
+    function draw() {
+      ul.textContent = '';
+      if (!basket.length) { ul.appendChild(el('p', { class: 'muted small', text: '清單是空的' })); return; }
+      basket.forEach((m, i) => {
+        const it = findItem(m);
+        ul.appendChild(el('div', { class: 'px-li' }, [
+          el('span', { class: 'px-li-n', text: String(i + 1) }),
+          el('div', { class: 'px-li-t' }, [el('b', { text: m }), el('span', { class: 'muted small', text: it ? [it.name, money(it.msrp)].filter(Boolean).join('｜') : '價格表找不到了' })]),
+          el('button', { class: 'copy', type: 'button', text: '↑', 'aria-label': '往上移 ' + m, disabled: i === 0, onclick: () => { basket.splice(i - 1, 0, basket.splice(i, 1)[0]); draw(); } }),
+          el('button', { class: 'copy danger', type: 'button', text: '移除', 'aria-label': '移除 ' + m, onclick: () => { basket.splice(i, 1); draw(); drawBar(); if (render.redraw) render.redraw(); } })]));
+      });
+    }
+    draw();
+    close = modal('挑選清單', [ul, el('div', { class: 'mact' }, [
+      el('button', { class: 'btn btn-ghost', type: 'button', text: '全部清空', onclick: () => { if (basket.length && window.confirm('清空清單？')) { basket.length = 0; draw(); drawBar(); if (render.redraw) render.redraw(); } } }),
+      el('button', { class: 'btn btn-primary', type: 'button', text: '匯出 Excel', onclick: () => { close(); if (basket.length) exportDlg(); } })])]);
+  }
+
+  /* 匯出設定（欄位、庫存分級、備註）記在這台電腦；不含任何價格 */
+  const CFG_KEY = 'gd_px_export';
+  const DEF_TIERS = [{ min: 10, label: '有貨' }, { min: 1, label: '少量' }, { min: 0, label: '需調貨' }];
+  function cfgLoad() {
+    let c = {};
+    try { c = JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}; } catch (e) { c = {}; }
+    return { cols: Array.isArray(c.cols) ? c.cols : ['model', 'name', 'msrp', 'dealer', 'stock'], stockMode: c.stockMode === 'num' ? 'num' : 'tier',
+      tiers: Array.isArray(c.tiers) && c.tiers.length ? c.tiers : DEF_TIERS.slice(), note: typeof c.note === 'string' ? c.note : '' };
+  }
+  function cfgSave(c) { try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) { /* 存不了就算了 */ } }
+  function tierOf(n, tiers) {
+    if (n === null || n === undefined || isNaN(n)) return '請洽詢';
+    const t = tiers.slice().sort((a, b) => b.min - a.min).find((x) => n >= x.min);
+    return t ? t.label : '請洽詢';
+  }
+
+  function exportDlg() {
+    const el = X().el, P = X().prices();
+    const c = cfgLoad();
+    const COLS = [
+      { k: 'model', t: '型號', must: true }, { k: 'name', t: '品名' }, { k: 'cat', t: '分類' },
+      { k: 'msrp', t: '建議售價' }, { k: 'dealer', t: '經銷價' }, { k: 'vol', t: '量價' }, { k: 'demo', t: '展示機' }
+    ].concat(P.hasStock ? [{ k: 'stock', t: '庫存' }] : []).concat(P.canSI ? [{ k: 'si', t: 'SI 價（只有你）' }] : []);
+    const pick = {};
+    COLS.forEach((x) => { pick[x.k] = x.must || c.cols.indexOf(x.k) >= 0; });
+    const chips = el('div', { class: 'px-chips' });
+    COLS.forEach((x) => {
+      const b = el('button', { type: 'button', class: 'px-chip' + (pick[x.k] ? ' on' : ''), text: (pick[x.k] ? '✓ ' : '') + x.t, 'aria-pressed': String(pick[x.k]) });
+      b.addEventListener('click', () => { if (x.must) return; pick[x.k] = !pick[x.k]; b.classList.toggle('on', pick[x.k]); b.textContent = (pick[x.k] ? '✓ ' : '') + x.t; b.setAttribute('aria-pressed', String(pick[x.k])); stockBox.hidden = !pick.stock; });
+      chips.appendChild(b);
+    });
+    const today = new Date(), p2 = (n) => String(n).padStart(2, '0');
+    const cust = el('input', { type: 'text', maxlength: '60', placeholder: '例：XX 音響', 'aria-label': '客戶名稱' });
+    const date = el('input', { type: 'text', maxlength: '20', value: today.getFullYear() + '/' + p2(today.getMonth() + 1) + '/' + p2(today.getDate()), 'aria-label': '日期' });
+    const note = el('input', { type: 'text', maxlength: '200', value: c.note, placeholder: '例：價格含稅，有效至 2027/1/31', 'aria-label': '備註' });
+    // 庫存：實際數字或分級（分級的門檻和文字都可以改、可以加減）
+    let mode = c.stockMode, tiers = c.tiers.map((x) => ({ min: Number(x.min) || 0, label: String(x.label || '') }));
+    const modeBtns = [['num', '實際數字'], ['tier', '分級顯示']].map(([k, t]) => {
+      const b = el('button', { type: 'button', class: 'px-chip' + (mode === k ? ' on' : ''), text: t, 'aria-pressed': String(mode === k) });
+      b.addEventListener('click', () => { mode = k; modeBtns.forEach((x, i) => { const on = ['num', 'tier'][i] === k; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); }); tierBox.hidden = mode !== 'tier'; });
+      return b;
+    });
+    const tierBox = el('div', { class: 'px-tiers' });
+    function drawTiers() {
+      tierBox.textContent = '';
+      tiers.forEach((tr, i) => {
+        const mn = el('input', { type: 'number', min: '0', step: '1', value: String(tr.min), 'aria-label': '第 ' + (i + 1) + ' 級最少幾台' });
+        const lb = el('input', { type: 'text', maxlength: '20', value: tr.label, 'aria-label': '第 ' + (i + 1) + ' 級顯示文字' });
+        mn.addEventListener('input', () => { tr.min = Math.max(0, Math.round(Number(mn.value) || 0)); });
+        lb.addEventListener('input', () => { tr.label = lb.value; });
+        tierBox.appendChild(el('div', { class: 'px-tier' }, [el('span', { class: 'small', text: '庫存 ≥' }), mn, el('span', { class: 'small', text: '台 →' }), lb,
+          tiers.length > 1 ? el('button', { class: 'copy danger', type: 'button', text: '刪除', 'aria-label': '刪除第 ' + (i + 1) + ' 級', onclick: () => { tiers.splice(i, 1); drawTiers(); } }) : null]));
+      });
+      const btns = el('div', { class: 'px-tier-act' }, [
+        tiers.length < 6 ? el('button', { class: 'copy', type: 'button', text: '＋ 加一級', onclick: () => { tiers.push({ min: 0, label: '' }); drawTiers(); } }) : null,
+        el('button', { class: 'copy', type: 'button', text: '恢復預設', onclick: () => { tiers = DEF_TIERS.map((x) => Object.assign({}, x)); drawTiers(); } })]);
+      tierBox.appendChild(btns);
+      tierBox.appendChild(el('p', { class: 'muted small', text: '從數字大的開始比，符合就用那一級；價格表找不到庫存的寫「請洽詢」。' }));
+    }
+    drawTiers();
+    tierBox.hidden = mode !== 'tier';
+    const stockBox = el('div', { class: 'field' }, [el('label', { text: '庫存顯示方式' }), el('div', { class: 'px-chips' }, modeBtns), tierBox]);
+    stockBox.hidden = !pick.stock;
+    const msg = el('p', { class: 'warn small', 'aria-live': 'polite' });
+    const go = el('button', { class: 'btn btn-primary', type: 'button', text: '下載 Excel（' + basket.length + ' 個型號）' });
+    let close;
+    go.addEventListener('click', async () => {
+      msg.textContent = '';
+      if (mode === 'tier' && pick.stock && tiers.some((x) => !String(x.label).trim())) { msg.textContent = '庫存分級的顯示文字不能空白'; return; }
+      const cols = COLS.filter((x) => pick[x.k]).map((x) => x.k);
+      cfgSave({ cols: cols, stockMode: mode, tiers: tiers, note: note.value });
+      go.disabled = true; go.textContent = '產生中…';
+      try { await makeXlsx({ cols: cols, cust: cust.value.trim(), date: date.value.trim(), note: note.value.trim(), mode: mode, tiers: tiers }); close(); }
+      catch (e) { msg.textContent = '匯出失敗：' + e.message; go.disabled = false; go.textContent = '下載 Excel（' + basket.length + ' 個型號）'; }
+    });
+    close = modal('匯出 Excel', [
+      el('div', { class: 'px-2col' }, [el('div', { class: 'field' }, [el('label', { text: '客戶名稱' }), cust]), el('div', { class: 'field' }, [el('label', { text: '日期' }), date])]),
+      el('div', { class: 'field' }, [el('label', { text: '備註（印在表格上方）' }), note]),
+      el('div', { class: 'field' }, [el('label', { text: '要給客人的欄位' }), chips]),
+      stockBox,
+      el('p', { class: 'muted small', text: '成本、毛利不會出現在 Excel 裡。' }),
+      msg, go]);
+    cust.focus();
+  }
+
+  async function makeXlsx(o) {
+    const P = X().prices();
+    await window.GDScan.loadScript('lib/xlsx.full.min.js');
+    const XL = window.XLSX;
+    const H = { model: '型號', name: '品名', cat: '分類', msrp: '建議售價', dealer: '經銷價', vol: '量價', demo: '展示機', stock: '庫存', si: 'SI 價' };
+    const num = (v) => (v === null || v === undefined || isNaN(v) ? '' : Math.round(v));
+    const aoa = [['GD Audio 報價清單'], [[o.cust ? '客戶：' + o.cust : '', o.date].filter(Boolean).join('　')]];
+    if (o.note) aoa.push([o.note]);
+    aoa.push([]);
+    const headRow = aoa.length;
+    aoa.push(o.cols.map((k) => H[k]));
+    const moneyCols = [];
+    o.cols.forEach((k, i) => { if (['msrp', 'dealer', 'vol', 'si'].indexOf(k) >= 0 || (k === 'stock' && o.mode === 'num')) moneyCols.push(i); });
+    let missing = 0;
+    basket.forEach((m) => {
+      const it = findItem(m);
+      if (!it) { missing++; aoa.push(o.cols.map((k) => (k === 'model' ? m : k === 'name' ? '（價格表找不到）' : ''))); return; }
+      aoa.push(o.cols.map((k) => {
+        if (k === 'model') return it.model;
+        if (k === 'name') return it.name || '';
+        if (k === 'cat') return it.cat || '';
+        if (k === 'vol') return num(it.vol);
+        if (k === 'demo') return it.demo === null || it.demo === undefined ? '' : typeof it.demo === 'number' ? Math.round(it.demo) : String(it.demo);
+        if (k === 'stock') return o.mode === 'num' ? num(it.stock) : tierOf(it.stock, o.tiers);
+        if (k === 'si') return P.canSI ? num(it.si) : '';
+        return num(it[k]);
+      }));
+    });
+    if (o.cols.indexOf('vol') >= 0 && basket.some((m) => { const it = findItem(m); return it && it.volq; })) aoa.push([], ['量價：' + basket.map(findItem).filter((it) => it && it.volq).map((it) => it.model + ' ' + it.volq + ' 台以上').join('、')]);
+    if (o.cols.indexOf('stock') >= 0 && P.stkStamp) aoa.push([], ['庫存以 ' + P.stkStamp + ' 為準，實際數量請以出貨時為準']);
+    const ws = XL.utils.aoa_to_sheet(aoa);
+    // 金額欄千分位；欄寬
+    for (let r = headRow + 1; r < aoa.length; r++) moneyCols.forEach((ci) => { const a = XL.utils.encode_cell({ r: r, c: ci }); if (ws[a] && ws[a].t === 'n') ws[a].z = '#,##0'; });
+    ws['!cols'] = o.cols.map((k) => ({ wch: k === 'name' ? 34 : k === 'model' ? 18 : k === 'cat' ? 14 : 12 }));
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(0, o.cols.length - 1) } }];
+    const wb = XL.utils.book_new();
+    XL.utils.book_append_sheet(wb, ws, '報價清單');
+    const safe = (s) => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 30);
+    const fn = ['報價清單', safe(o.cust), safe(o.date).replace(/\D/g, '')].filter(Boolean).join('_') + '.xlsx';
+    XL.writeFile(wb, fn);
+    X().toast('已下載 ' + fn + (missing ? '（' + missing + ' 個型號價格表找不到，表格裡有標示）' : ''));
   }
 
   /** 管理者：查價格表裡這個字為什麼沒被讀進來 */
@@ -127,7 +346,8 @@
       canSI ? el('p', { class: 'muted small', text: it.siWhy }) : null,
       it.manual && it.manual.note ? el('p', { class: 'muted small', text: '備註：' + it.manual.note }) : null,
       linkRow(it),
-      el('div', { class: 'cust-act' }, [el('button', { class: 'copy', text: '複製型號與建議售價', onclick: () => {
+      el('div', { class: 'cust-act' }, [(() => { const b = el('button', { class: 'copy px-add', type: 'button' }); setBtn(b, inBasket(it.model)); b.addEventListener('click', () => toggle(it.model, b)); return b; })(),
+        el('button', { class: 'copy', text: '複製型號與建議售價', onclick: () => {
         navigator.clipboard.writeText(text).then(() => X().toast('已複製'), () => X().toast('無法複製'));
       } }), X().prices().canEdit ? el('button', { class: 'copy', text: it.manual ? '修改手動價格' : '手動改價格', onclick: () => editForm(form, it) }) : null])
     ]);

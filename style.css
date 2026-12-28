@@ -857,3 +857,28 @@ canvas.dc-img{max-width:100%;height:auto;display:block}
 .dc-share-blocked{color:#B3261E}
 #dc-share-names{resize:vertical;min-height:62px}
 .dc-share>*{flex-shrink:0}
+/* v1.14.0 查價：挑選清單＋匯出 Excel */
+.px-bar{position:sticky;bottom:0;z-index:20;margin-top:14px;background:#111;color:#fff;display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:10px 14px}
+.px-bar-n{font-size:14px}.px-bar-n b{color:var(--bt-accent,#B2FF33);font-size:16px}
+.px-bar-l{background:none;border:0;color:#fff;text-decoration:underline;font-size:14px;cursor:pointer;padding:4px 2px}
+.px-bar-go{margin-left:auto;background:var(--bt-accent,#B2FF33);color:#000;border:0;font-weight:700;font-size:14px;padding:8px 14px;cursor:pointer}
+.copy.px-add.on{background:#111;color:#fff;border-color:#111}
+.px-modal{max-width:560px}
+.px-ta{width:100%;font-size:15px;padding:8px;resize:vertical}
+.px-chips{display:flex;flex-wrap:wrap;gap:6px}
+.px-chip{border:1px solid #bbb;background:#fff;color:#111;padding:6px 12px;font-size:14px;cursor:pointer}
+.px-chip.on{background:#111;color:#fff;border-color:#111}
+.px-2col{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:480px){.px-2col{grid-template-columns:1fr}}
+.px-tiers{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.px-tier{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.px-tier input[type=number]{width:72px}.px-tier input[type=text]{flex:1;min-width:110px}
+.px-tier-act{display:flex;gap:8px}
+.px-list{display:flex;flex-direction:column;max-height:55vh;overflow:auto}
+.px-li{display:flex;align-items:center;gap:8px;border-top:1px solid #e5e5e5;padding:8px 0}
+.px-li-n{width:22px;text-align:right;color:#888;font-size:13px}
+.px-li-t{flex:1;display:flex;flex-direction:column;min-width:0}
+.px-modal>*{flex-shrink:0}
+.px-2col input{width:100%;min-width:0;box-sizing:border-box}
+.px-2col .field{min-width:0}
+.px-modal .warn:empty{margin:0}
