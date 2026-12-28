@@ -440,6 +440,7 @@
     }
     wrap.appendChild(msg);
     wrap._msg = msg;
+    const pend = el('div', { class: 'rv-pend', 'aria-live': 'polite' }); wrap.appendChild(pend); wrap._pend = pend;
     // 最近的結果：固定高度（最近 3 筆），掃描時不會把下面的版面推來推去
     const log = el('div', { class: 'rv-c-last', 'aria-label': '最近掃描結果' });
     wrap.appendChild(log); wrap._log = log;
@@ -569,6 +570,7 @@
     }
   }
   function redrawCartons(keepScroll) {
+    const hadFocus = !!(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('rv-cscan'));
     const sy = window.scrollY;
     const old = cPanel;
     if (!old || !old.parentNode) return;
@@ -586,7 +588,7 @@
     });
     if (m) { n._msg.textContent = m.t; n._msg.className = m.c; }
     const tot = document.getElementById('rv-tot'); if (tot) { B.got = B.lines.reduce((t, l) => t + l.got, 0); tot.textContent = B.got + ' / ' + B.qty; }
-    const ci = n.querySelector('.rv-cscan'); if (ci && !document.getElementById('rv-modal') && !keepScroll && !selMode) ci.focus({ preventScroll: true });
+    const ci = n.querySelector('.rv-cscan'); if (ci && !document.getElementById('rv-modal') && (!keepScroll || hadFocus) && !selMode) ci.focus({ preventScroll: true });
     if (keepScroll) window.scrollTo(0, sy);
   }
   /** 掃到一個碼：先用手上的明細判斷（馬上有反應），再排隊送到後端 */
@@ -629,6 +631,7 @@
   // 別台手機或電腦改過狀態：回到這個畫面、或每 30 秒（沒在處理事情時）重新讀一次，兩邊才會一致
   function syncB() {
     if (!B || !document.querySelector('.rv-cscan') || document.hidden || cBusy || cq.length || cPause || gBusy) return;
+    if (Date.now() - cLastSend < 60000) return;   // 剛剛還在掃：不打擾，也省請求次數
     if (document.getElementById('rv-modal') || document.getElementById('scan-modal')) return;
     reloadB();
   }
@@ -728,24 +731,54 @@
     redrawCartons(true);
     return { ok: true, text: t };
   }
+  // 掃描結果先記在這台，每 2.5 秒把累積的箱號「一次」送上雲端（一箱一次的話，掃得快會超過每分鐘請求上限被暫停）
+  let cLastSend = 0, cWait = 0, cFail = 0;
+  const retryable = (m) => /太頻繁|fetch|network|網路|逾時|timeout|lock|連線|failed|503|502|500|429/i.test(m || '');
+  function updPend(t) {
+    const p = cPanel && cPanel._pend; if (!p) return;
+    const n = cq.length;
+    p.textContent = t || (n ? '⏳ ' + n + ' 箱等待上傳到雲端…' : '');
+    p.className = 'rv-pend' + (n ? ' on' : '') + (t ? ' bad' : '');
+  }
   async function cSend() {
     if (cBusy) return;
     cBusy = true;
     try {
       while (cq.length) {
-        const j = cq[0];
-        try {
-          const r = await X().api('recv.carton', { id: B.id, code: j.code }, { silent: true });
-          if (r.type === 'none') X().toast('後端找不到箱號 ' + j.code + '，請重新整理');
-          if (r.dup) { const e = cLast.find((x) => x.carton === j.code && x.ok); if (e) { e.ok = false; e.text = '⚠ …' + j.code.slice(-6) + ' 別台已經掃過（' + (r.by || '') + (r.at ? ' ' + r.at : '') + '），這次不重複算'; } S().beep(false); X().toast('…' + j.code.slice(-6) + ' 已經被 ' + (r.by || '別人') + (r.at ? '（' + r.at + '）' : '') + ' 掃過了，這次不重複算'); await reloadB(); }
-        } catch (e) {
-          X().toast('箱號 …' + j.code.slice(-6) + ' 沒有存到：' + e.message);
-          const c = B.cartons.find((x) => x.carton === j.code); if (c) { c.st = ''; c.items.forEach((x) => { x.got = 0; }); }
-          await reloadB();
+        updPend();
+        const gap = 2500 - (Date.now() - cLastSend);
+        if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+        const batch = cq.slice(0, 100), codes = batch.map((j) => j.code);
+        cLastSend = Date.now();
+        let res;
+        try { res = await X().api('recv.cartons', { id: B.id, codes: codes }, { silent: true }); }
+        catch (e) {
+          if (retryable(e.message)) {
+            // 暫時上不去（網路、或雲端暫停）：箱子留在這台排隊，過一下自動重送，不會掉
+            cFail++;
+            const wait = /太頻繁/.test(e.message) ? 60000 : Math.min(30000, 3000 * cFail);
+            updPend('⚠ ' + cq.length + ' 箱還沒上傳（' + (/太頻繁/.test(e.message) ? '雲端暫時擋下，稍後自動重送' : '網路不穩，' + Math.round(wait / 1000) + ' 秒後自動重送') + '）。先不要關這個畫面');
+            await new Promise((r) => setTimeout(r, wait));
+            continue;
+          }
+          X().toast(codes.length + ' 箱沒有存到：' + e.message);
+          cq.splice(0, batch.length); await reloadB(); continue;
         }
-        cq.shift();
+        cFail = 0;
+        cq.splice(0, batch.length);
+        let need = false;
+        (res.results || []).forEach((r) => {
+          if (r.err) { X().toast('箱號 …' + r.code.slice(-6) + ' 沒有存到：' + r.err); need = true; return; }
+          if (r.type === 'none') { X().toast('後端找不到箱號 ' + r.code + '，請重新整理'); need = true; }
+          if (r.dup) {
+            const e = cLast.find((x) => x.carton === r.code && x.ok);
+            if (e) { e.ok = false; e.text = '⚠ …' + r.code.slice(-6) + ' 別台已經掃過（' + (r.by || '') + (r.at ? ' ' + r.at : '') + '），這次不重複算'; }
+            S().beep(false); X().toast('…' + r.code.slice(-6) + ' 已經被 ' + (r.by || '別人') + (r.at ? '（' + r.at + '）' : '') + ' 掃過了，這次不重複算'); need = true;
+          }
+        });
+        if (need) await reloadB();
       }
-    } finally { cBusy = false; }
+    } finally { cBusy = false; updPend(); }
   }
   async function reloadB() { try { B = await X().api('recv.get', { id: B.id }, { silent: true }); redrawCartons(true); } catch (e) { /* 下次再試 */ } }
   async function palletConfirm(code) {
@@ -1205,7 +1238,7 @@
   }
   function closeModal() { const m = document.getElementById('rv-modal'); if (m) m.remove(); }
 
-  window.addEventListener('beforeunload', (e) => { if (queue.length) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', (e) => { if (queue.length || cq.length) { e.preventDefault(); e.returnValue = ''; } });
 
   window.GDRecv = {
     open(container, id) { box = container; if (id) openBatch(decodeURIComponent(id)); else { if (!L) openList(); else openList(); } },
