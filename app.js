@@ -5,7 +5,7 @@
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.15.4';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.15.5';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -1133,5 +1133,8 @@
   window.GDX = { applyBt: applyBt, applySite: applySite, applyLogoStyle: applyLogoStyle, applyTheme: applyTheme, site: () => (D && D.site) || {}, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
     loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; }, isAdmin: () => !!(D && D.me.role === '管理者') };
 
+  // 手機版不放大縮小：iPhone 會忽略 viewport 的 user-scalable，另外擋兩指縮放手勢；點兩下放大用 CSS touch-action 關掉
+  ['gesturestart', 'gesturechange'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
   document.addEventListener('DOMContentLoaded', () => { try { const s = JSON.parse(localStorage.getItem('gd_site') || 'null'); if (s) applySite(s); } catch (e) { /* 沒存過 */ } bind(); initGsi(); });
 })();

@@ -972,3 +972,17 @@ canvas.dc-img{max-width:100%;height:auto;display:block}
 #sv-pflash{position:fixed;left:0;right:0;top:0;z-index:5000;height:0;overflow:hidden;color:#fff;font-weight:900;font-size:22px;display:flex;align-items:center;justify-content:center;transition:height .12s;pointer-events:none}
 #sv-pflash.ok{height:56px;background:#2E9E4A}
 #sv-pflash.bad{height:56px;background:#D93025}
+/* v1.15.5 手機不縮放；按鈕掃 */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation}
+@media (max-width:900px){input,select,textarea{font-size:16px!important}}
+.sv-camhead{display:flex;justify-content:flex-end;margin:-4px 0 8px}
+.sv-mode{display:inline-flex;border:1px solid #bbb}
+.sv-mode-b{background:#fff;color:#333;border:0;padding:7px 12px;font-size:14px;cursor:pointer}
+.sv-mode-b.on{background:#111;color:var(--bt-accent,#B2FF33);font-weight:700}
+.sv-trig{display:block;width:100%;height:72px;margin-top:10px;border:0;border-radius:36px;background:var(--bt-accent,#B2FF33);color:#000;font-size:22px;font-weight:800;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.sv-trig:active{transform:scale(.98)}
+.sv-trig.busy{background:#5f7f1a;color:#fff;font-size:18px}
+.sv-trig[hidden],.sv-trig-h[hidden]{display:none}
+.sv-trig-h{text-align:center;font-size:12px;color:#777;margin:6px 0 0}
+.sv-cambox.btnmode:not(.reading) .sv-aim{border-style:dashed;border-color:#fff}
+.sv-cambox.reading .sv-aim{border-width:4px;border-color:var(--bt-accent,#B2FF33)}

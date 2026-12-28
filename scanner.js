@@ -116,12 +116,29 @@
         return r && r.getText ? r.getText() : '';
       } catch (e) { try { reader.reset(); } catch (e2) { /* 沒關係 */ } return ''; }
     };
-    return (src, w, h) => {
+    // rect＝{x,y,w,h}（0～1，畫面比例）：按鈕掃時只看瞄準框那一塊；沒給就輪流看中、上、下三條
+    return (src, w, h, rect) => {
       const i = n++;
-      const band = BANDS[i % 3];
       const rot = i % 4 === 3 ? (i % 8 === 3 ? 8 : -8) : 0;
+      if (rect) return oneRect(src, w, h, rect, rot, i % 4 === 2 ? hard : fast);
+      const band = BANDS[i % 3];
       return one(src, w, h, band, rot, i % 4 === 2 ? hard : fast);
     };
+    function oneRect(src, w, h, r, rot, reader) {
+      const sx = Math.round(w * r.x), sy = Math.round(h * r.y), sw = Math.round(w * r.w), sh = Math.round(h * r.h);
+      const k = Math.min(1, 1280 / sw);
+      cv.width = Math.max(1, Math.round(sw * k)); cv.height = Math.max(1, Math.round(sh * k));
+      if (rot) {
+        g.save(); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+        g.translate(cv.width / 2, cv.height / 2); g.rotate(rot * Math.PI / 180); g.scale(k, k);
+        g.drawImage(src, -(sx + sw / 2), -(sy + sh / 2));
+        g.restore();
+      } else g.drawImage(src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+      try {
+        const res = reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))); reader.reset();
+        return res && res.getText ? res.getText() : '';
+      } catch (e) { try { reader.reset(); } catch (e2) { /* 沒關係 */ } return ''; }
+    }
   }
   /** 照片讀條碼：照片很大，先縮到寬 2000 以內，依序試中間橫條、上半、下半、整張 */
   function photoDecode(img) {
@@ -171,6 +188,7 @@
     const done = () => {
       if (closed) return;
       closed = true; clearTimeout(timer); camStop = null; flashFn = null;
+      try { document.removeEventListener('keydown', onKey); clearTimeout(armTimer); } catch (e) { /* 還沒建立 */ }
       if (stream) stream.getTracks().forEach((t) => t.stop());
       closeCam();
     };
@@ -179,7 +197,44 @@
     unlockSound();
     const flash = el('span', { class: 'sv-flash', 'aria-hidden': 'true' });
     const box = el('div', { class: 'sv-cambox' }, [video, el('span', { class: 'sv-aim' }), flash]);
-    camModal(opt.title || '掃條碼', [box, msg, act, el('div', { class: 'mact' }, opt.noPhoto ? [stop] : [shotBtn, shot, stop])]);
+    // 掃描方式：按鈕掃（預設，只讀瞄準框裡、按了才讀）／自動連續（對準就讀）；記在這台手機
+    let mode = 'btn';
+    try { mode = localStorage.getItem('gd_scan_mode') === 'auto' ? 'auto' : 'btn'; } catch (e) { /* 預設按鈕掃 */ }
+    const mBtn = el('button', { type: 'button', class: 'sv-mode-b', text: '按鈕掃' }), mAuto = el('button', { type: 'button', class: 'sv-mode-b', text: '自動連續' });
+    const modeSw = el('div', { class: 'sv-mode', role: 'group', 'aria-label': '掃描方式' }, [mBtn, mAuto]);
+    const trig = el('button', { type: 'button', class: 'sv-trig', text: '掃描', 'aria-label': '掃描（按一下讀一個，按住連續讀）' });
+    const trigHint = el('p', { class: 'sv-trig-h', text: '按一下讀一個・按住不放連續讀' });
+    const head = el('div', { class: 'sv-camhead' }, [modeSw]);
+    camModal(opt.title || '掃條碼', [head, box, msg, act, trig, trigHint, el('div', { class: 'mact' }, opt.noPhoto ? [stop] : [shotBtn, shot, stop])]);
+    let armUntil = 0, holding = false, longPress = false, hitInPress = false, holdT = 0, armTimer = 0;
+    const armed = () => mode === 'auto' || holding || Date.now() < armUntil;
+    function setMode(m) {
+      mode = m; try { localStorage.setItem('gd_scan_mode', m); } catch (e) { /* 存不了就算了 */ }
+      mBtn.classList.toggle('on', m === 'btn'); mAuto.classList.toggle('on', m === 'auto');
+      mBtn.setAttribute('aria-pressed', String(m === 'btn')); mAuto.setAttribute('aria-pressed', String(m === 'auto'));
+      trig.hidden = m !== 'btn'; trigHint.hidden = m !== 'btn';
+      box.classList.toggle('btnmode', m === 'btn');
+      disarm();
+      if (msg.textContent && /對準|按/.test(msg.textContent)) msg.textContent = idleText();
+    }
+    const idleText = () => (mode === 'btn' ? '把條碼放進框裡，按下面的「掃描」' : '把條碼放進框裡，對焦清楚就會自動讀到');
+    function arm(ms) { armUntil = Date.now() + ms; trig.classList.add('busy'); trig.textContent = '讀取中…'; box.classList.add('reading');
+      clearTimeout(armTimer); armTimer = setTimeout(() => { if (!holding && Date.now() >= armUntil && trig.classList.contains('busy')) { disarm(); msg.textContent = '沒讀到，再對準一點（條碼放進框裡、離 15～25 公分）'; msg.className = 'small sv-cammsg bad'; } }, ms + 30); }
+    function disarm() { armUntil = 0; holding = false; longPress = false; clearTimeout(holdT); trig.classList.remove('busy'); trig.textContent = '掃描'; box.classList.remove('reading'); }
+    mBtn.addEventListener('click', () => setMode('btn')); mAuto.addEventListener('click', () => setMode('auto'));
+    trig.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); if (paused) return;
+      lastCode = ''; holding = true; longPress = false; hitInPress = false; arm(2000);
+      clearTimeout(holdT); holdT = setTimeout(() => { if (holding) { longPress = true; trig.textContent = '連續讀取中…（放開就停）'; } }, 450);
+    });
+    // 放開：按住過（連續）或按的時候已經讀到 → 停；短按還沒讀到 → 繼續找到 2 秒
+    const release = () => { if (!holding) return; holding = false; clearTimeout(holdT); if (longPress || hitInPress) disarm(); };
+    trig.addEventListener('pointerup', release); trig.addEventListener('pointercancel', release); trig.addEventListener('pointerleave', release);
+    trig.addEventListener('contextmenu', (e) => e.preventDefault());
+    // 電腦：空白鍵也可以當掃描鍵
+    const onKey = (e) => { if (mode === 'btn' && e.code === 'Space' && !e.repeat && document.getElementById('scan-modal') && !/INPUT|TEXTAREA/.test((e.target || {}).tagName || '')) { e.preventDefault(); lastCode = ''; arm(2000); } };
+    document.addEventListener('keydown', onKey);
+    setMode(mode);
     // 掃到時鏡頭畫面閃一下：綠色 ✓＝入庫了、紅色 ✗＝重複或錯誤
     let ft = 0;
     flashFn = (ok) => { flash.textContent = ok ? '✓' : '✗'; flash.className = 'sv-flash on ' + (ok ? 'ok' : 'bad'); box.classList.remove('hit-ok', 'hit-bad'); void box.offsetWidth; box.classList.add(ok ? 'hit-ok' : 'hit-bad');
@@ -193,6 +248,7 @@
       if (code === lastCode && now - lastAt < 2500) { lastAt = now; return; }
       if (paused) return;   // 有提醒等使用者選，先不收下一個條碼
       lastCode = code; lastAt = now;
+      if (mode === 'btn') { if (holding) { hitInPress = true; armUntil = Infinity; } else disarm(); }   // 按一下＝讀一個就停；按住＝一直讀
       const r = onCode(code) || { ok: true, text: '掃到：' + code };
       msg.textContent = r.text || ('掃到：' + code);
       msg.className = 'small sv-cammsg ' + (r.ok ? 'ok' : 'bad');
@@ -227,20 +283,36 @@
         const want = (opt.formats && opt.formats.length ? opt.formats : ALL_FMT).map((f) => f.toLowerCase());
         let sup = want; try { const ok = await window.BarcodeDetector.getSupportedFormats(); sup = want.filter((f) => ok.indexOf(f) >= 0); } catch (e) { /* 舊版沒有這個函式 */ }
         const det = new window.BarcodeDetector({ formats: sup.length ? sup : want });
-        decode = async () => { const r = await det.detect(video); return r && r[0] ? r[0].rawValue : ''; };
+        decode = async (rect) => {
+          const r = await det.detect(video); if (!r || !r.length) return '';
+          if (!rect) return r[0].rawValue;
+          // 按鈕掃：只要瞄準框裡的，挑最靠中間的那一個
+          const W = video.videoWidth, H = video.videoHeight, cx = (rect.x + rect.w / 2) * W, cy = (rect.y + rect.h / 2) * H;
+          const inR = r.filter((b) => { const bb = b.boundingBox, x = bb.x + bb.width / 2, y = bb.y + bb.height / 2; return x >= rect.x * W && x <= (rect.x + rect.w) * W && y >= rect.y * H && y <= (rect.y + rect.h) * H; });
+          inR.sort((a, b) => Math.hypot(a.boundingBox.x + a.boundingBox.width / 2 - cx, a.boundingBox.y + a.boundingBox.height / 2 - cy) - Math.hypot(b.boundingBox.x + b.boundingBox.width / 2 - cx, b.boundingBox.y + b.boundingBox.height / 2 - cy));
+          return inR[0] ? inR[0].rawValue : '';
+        };
       } else {
         msg.textContent = '載入掃描程式…（第一次約 330KB）';
         await loadScript('lib/zxing.min.js');
         if (closed) return;
         const zx = zxDecoder(opt.formats);
-        decode = async () => zx(video, video.videoWidth, video.videoHeight);
+        decode = async (rect) => zx(video, video.videoWidth, video.videoHeight, rect);
       }
-      msg.textContent = '把條碼放進綠框，離 15～25 公分，對焦清楚就會自動讀到';
+      msg.textContent = idleText();
+      // 瞄準框在畫面上的位置 → 換算成鏡頭原始畫面的位置（畫面是裁切顯示的），上下多留一點容錯
+      const aimRect = () => {
+        const W = video.videoWidth, H = video.videoHeight, bw = box.clientWidth || 4, bh = box.clientHeight || 3;
+        const s2 = Math.max(bw / W, bh / H), dw = bw / s2, dh = bh / s2, ox = (W - dw) / 2, oy = (H - dh) / 2;
+        const ax = 0.12, ay = 0.35, aw = 0.76, ah = 0.30, padY = 0.08, padX = 0.03;
+        const x = (ox + dw * Math.max(0, ax - padX)) / W, y = (oy + dh * Math.max(0, ay - padY)) / H;
+        return { x: x, y: y, w: Math.min(1 - x, dw * Math.min(1, aw + 2 * padX) / W), h: Math.min(1 - y, dh * (ah + 2 * padY) / H) };
+      };
       // 一直讀：讀完一格馬上讀下一格（中間讓畫面喘口氣），比固定每 0.18 秒一次快很多
       const tick = async () => {
         if (closed) return;
-        if (!paused && video.readyState >= 2 && video.videoWidth) {
-          try { const c = await decode(); if (c) got(c); } catch (e) { /* 這一格沒掃到 */ }
+        if (!paused && armed() && video.readyState >= 2 && video.videoWidth) {
+          try { const c = await decode(mode === 'btn' ? aimRect() : null); if (c) got(c); } catch (e) { /* 這一格沒掃到 */ }
         }
         timer = setTimeout(tick, 15);
       };

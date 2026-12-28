@@ -420,7 +420,7 @@
     wrap.appendChild(el('div', { class: 'sl-bar rv-c-bar' }, [bar]));
     const msg = el('div', { class: 'rv-msg', 'aria-live': 'polite', 'aria-atomic': 'true' });
     if (ed) {
-      wrap.appendChild(el('button', { class: 'btn btn-primary rv-box', text: '📷 用鏡頭掃箱號（對準就自動讀）', onclick: () => S().openCamera(onCarton, true, { noPhoto: true, title: '掃箱號', formats: ['CODE_128'] }) }));
+      wrap.appendChild(el('button', { class: 'btn btn-primary rv-box', text: '📷 用鏡頭掃箱號', onclick: () => S().openCamera(onCarton, true, { noPhoto: true, title: '掃箱號', formats: ['CODE_128'] }) }));
       const inp = el('input', { type: 'search', class: 'sv-q sv-scan rv-scan rv-cscan', placeholder: '掃描槍掃箱號或棧板號，或輸入後按 Enter', 'aria-label': '掃箱號', autocomplete: 'off', inputmode: 'numeric', enterkeyhint: 'go' });
       inp.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return;
@@ -441,7 +441,7 @@
     drawLog(wrap);
     wrap.appendChild(el('details', { class: 'help' }, [el('summary', { text: '使用說明：掃箱號入庫' })].concat([
       '1. 對準外箱上「(00)」開頭的大條碼（箱號），嗶一聲就是那一箱到了；混裝箱會一次算進所有型號。',
-      '2. 手機按「📷 用鏡頭掃箱號」：對準就自動讀，不用按拍照，一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃進輸入框。鏡頭一直停在同一箱不會重複算。掃入會「嗶嗶」並閃綠色 ✓；重複或錯誤是「嘟—嘟—嘟」閃紅色 ✗。沒聲音的話：把手機音量調大（媒體音量），iPhone 開靜音模式通常也會響。',
+      '2. 手機按「📷 用鏡頭掃箱號」，把條碼放進框裡，按下面大大的「掃描」：按一下讀一箱、按住不放就連續讀，放開就停。只讀框裡的條碼，棧板上旁邊的箱子入鏡也不會讀錯。想要對準就自動讀，可以切到上面的「自動連續」（會記住）。一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃進輸入框。同一箱一直對著不會重複算。掃入會「嗶嗶」並閃綠色 ✓；重複或錯誤是「嘟—嘟—嘟」閃紅色 ✗。沒聲音的話：把手機音量調大（媒體音量），iPhone 開靜音模式通常也會響。',
       '3. 同一箱掃第二次、或掃到明細裡沒有的箱子：會「嗶嗶」並停下來（鏡頭和掃描槍都一樣）。按「不要，繼續掃」就略過；真的要入庫按「確定」：重複的會多算一次數量、記「重複登記」；明細外的可以填型號和數量。掃錯按「↩ 復原上一箱」。',
       '4. 掃到棧板號（1004… 開頭）會問要不要整板確認：整板沒拆、確定都在才按。',
       '5. 有破損或短少：展開棧板、點那一箱，選「破損」或「短少」並填實到數量。',
