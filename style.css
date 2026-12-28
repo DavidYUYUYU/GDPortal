@@ -927,3 +927,37 @@ canvas.dc-img{max-width:100%;height:auto;display:block}
 @media (max-width:480px){.rv-ship-stats{grid-template-columns:repeat(2,1fr)}.rv-crow{grid-template-columns:64px 1fr auto}}
 .rv-ship-tbl th{white-space:nowrap}
 .rv-box{white-space:normal;line-height:1.35;height:auto;min-height:48px}
+/* v1.15.2 箱號批次選取 */
+.rv-c-lh{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #e5e5e5;padding-top:10px}
+.rv-pal summary{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.rv-selall{margin-left:auto}
+.rv-crow.sel{grid-template-columns:22px 80px 1fr auto}
+.rv-crow.on{background:#EEF6E6}
+.rv-crow-ck{font-size:16px}
+.rv-pal-act{display:flex;justify-content:flex-end;padding:6px 0 2px}
+.rv-selbar{position:sticky;bottom:0;z-index:4;background:#111;color:#fff;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 12px}
+.rv-selbar b{color:var(--bt-accent,#B2FF33)}
+.rv-selbar-b{display:flex;flex-wrap:wrap;gap:6px}
+.rv-selbar .btn-outline{background:transparent;color:#fff;border-color:#fff}
+.rv-selbar-x{background:#F09595;color:#501313;border:0}
+@media (max-width:480px){.rv-crow.sel{grid-template-columns:20px 64px 1fr auto}}
+.rv-selbar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,980px);z-index:6;box-shadow:0 -4px 14px rgba(0,0,0,.18)}
+.rv-cbox.selmode{padding-bottom:92px}
+/* v1.15.3 掃描區固定版面、重複／明細外提醒、匯出選欄位 */
+.rv-cbox .rv-msg{min-height:44px}
+.rv-c-last{height:96px;overflow-y:auto;border:1px solid #e5e5e5;padding:4px;display:flex;flex-direction:column;gap:3px}
+.rv-c-li{flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-c-li.muted{color:#999;border-color:transparent;background:none}
+.rv-c-act{min-height:30px}
+.rv-msg.rv-warn{background:#FDF0EF;border:2px solid #B3261E;padding:10px;color:#7A1F1A;font-weight:700}
+.rv-choice,.sv-camchoice{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.rv-yes,.sv-camyes{background:#B3261E!important;border-color:#B3261E!important;color:#fff!important}
+.rv-exform{display:grid;grid-template-columns:1fr 90px;gap:6px;margin-top:8px}
+.rv-exform input{min-width:0;height:40px;font-size:16px}
+.sv-camwarn{background:#FDF0EF;border:2px solid #B3261E;padding:8px;font-weight:700}
+.rv-xp{display:flex;flex-direction:column;gap:6px}
+.rv-xp-sh{border-top:1px solid #eee;padding-top:8px}
+.rv-xp .chip.on{background:#111;color:#fff;border-color:#111}
+.rv-cbox .rv-msg{min-height:0}
+.rv-cbox .rv-msg:empty{display:none}
+.rv-c-act{height:36px;min-height:36px;overflow:hidden}

@@ -113,7 +113,7 @@
         else { msg.textContent = '這張照片讀不到條碼：靠近一點、讓條碼橫放在畫面中間、對焦清楚再拍一次'; msg.className = 'small sv-cammsg bad'; }
       } catch (e) { msg.textContent = '讀不了照片：' + e.message; msg.className = 'small sv-cammsg bad'; }
     });
-    let stream = null, timer = 0, closed = false, lastCode = '', lastAt = 0, busy = false;
+    let stream = null, timer = 0, closed = false, lastCode = '', lastAt = 0, busy = false, paused = false;
     const done = () => {
       if (closed) return;
       closed = true; clearInterval(timer); camStop = null;
@@ -130,11 +130,23 @@
       const now = Date.now();
       // 同一個條碼一直對著鏡頭：不重複觸發（要移開超過 2.5 秒、或掃了別的，再掃回來才會再算一次）
       if (code === lastCode && now - lastAt < 2500) { lastAt = now; return; }
+      if (paused) return;   // 有提醒等使用者選，先不收下一個條碼
       lastCode = code; lastAt = now;
       const r = onCode(code) || { ok: true, text: '掃到：' + code };
       msg.textContent = r.text || ('掃到：' + code);
       msg.className = 'small sv-cammsg ' + (r.ok ? 'ok' : 'bad');
       act.textContent = '';
+      // pause：重複或明細外的箱子 → 暫停掃描，等使用者按「不要」或「確定」（鏡頭不關）
+      if (r.pause && r.confirm) {
+        paused = true;
+        msg.className = 'small sv-cammsg bad sv-camwarn';
+        const resume = (t) => { paused = false; lastCode = code; lastAt = Date.now(); act.textContent = ''; msg.className = 'small sv-cammsg'; msg.textContent = t || '繼續掃下一箱…'; };
+        if (r.formEl) act.appendChild(r.formEl);
+        const yes = el('button', { class: 'btn btn-primary big sv-camyes', text: r.confirm.label });
+        yes.addEventListener('click', async () => { yes.disabled = true; try { const t = await r.confirm.fn(); resume(t && t.text ? t.text : ''); if (t && t.text) msg.className = 'small sv-cammsg ' + (t.ok === false ? 'bad' : 'ok'); } catch (e) { yes.disabled = false; msg.textContent = e.message; } });
+        act.appendChild(el('div', { class: 'sv-camchoice' }, [el('button', { class: 'btn btn-outline big', text: r.cancelLabel || '不要，繼續掃', onclick: () => resume() }), yes]));
+        return;
+      }
       if (r.add) {
         // 例如沒登記的序號：直接開「新增」，序號已經填好（按了會先關鏡頭）
         act.appendChild(el('button', { class: 'btn btn-primary big', text: r.add.label, onclick: () => { done(); r.add.fn(); } }));
