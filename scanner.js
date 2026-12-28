@@ -38,7 +38,7 @@
   // 使用者第一次點畫面或按鍵（掃描槍也算）就解鎖
   ['pointerdown', 'keydown', 'touchend'].forEach((ev) => document.addEventListener(ev, unlockSound, { capture: true, passive: true }));
   let flashFn = null;
-  function beep(ok) {
+  function beep(ok, label) {
     const k = ok ? 'ok' : 'bad';
     let played = false;
     try {
@@ -50,14 +50,14 @@
     } catch (e) { /* 換合成聲音 */ }
     if (!played) synth(ok);
     if (navigator.vibrate) navigator.vibrate(ok ? 60 : [120, 80, 120, 80, 200]);
-    if (flashFn) flashFn(ok); else pageFlash(ok);
+    if (flashFn) flashFn(ok); else pageFlash(ok, label);
   }
   /** 沒開鏡頭（用掃描槍）時：畫面上方閃一條綠色／紅色 */
-  function pageFlash(ok) {
+  function pageFlash(ok, label) {
     let f = document.getElementById('sv-pflash');
     if (!f) { f = document.createElement('div'); f.id = 'sv-pflash'; f.setAttribute('aria-hidden', 'true'); document.body.appendChild(f); }
-    f.className = ''; void f.offsetWidth; f.className = ok ? 'ok' : 'bad';
-    f.textContent = ok ? '✓ 已掃入' : '✗ 請看提醒';
+    f.className = ''; void f.offsetWidth; f.className = (ok ? 'ok' : 'bad') + (label && label.cls ? ' ' + label.cls : '');
+    f.textContent = label && label.text ? label.text : ok ? '✓ 已掃入' : '✗ 沒算進去，請看紅字';
     clearTimeout(pageFlash.t); pageFlash.t = setTimeout(() => { f.className = ''; }, ok ? 650 : 1500);
   }
   function synth(ok) {

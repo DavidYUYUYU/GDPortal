@@ -1000,3 +1000,31 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 .btn-danger:disabled{background:#e6b8b4;border-color:#e6b8b4;color:#fff;cursor:not-allowed}
 .rv-more{display:flex;gap:16px;flex-wrap:wrap}
 .rv-more .rv-del{color:#B3261E}
+.rv-camrow{display:flex;gap:8px;align-items:stretch}
+.rv-camrow .rv-box{flex:1;margin:0}
+.rv-lookbtn{flex:0 0 auto;white-space:nowrap}
+.rv-lookon{background:#1C5FB8!important;border-color:#1C5FB8!important;color:#fff!important}
+.rv-cscan.rv-lookin{border-color:#1C5FB8;background:#EEF4FC}
+.rv-look{margin:8px 0;padding:10px 12px;background:#EEF4FC;border-left:4px solid #1C5FB8;color:#0C3E80;min-height:64px}
+.rv-look.bad{background:#FDECEA;border-left-color:#B3261E;color:#8C1D18}
+.rv-look-it{margin-top:4px;font-weight:700}
+.rv-msum{margin-top:14px}
+.rv-ms{border-top:1px solid #eee}
+.rv-ms summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:8px 2px;cursor:pointer;list-style:none}
+.rv-ms summary::-webkit-details-marker{display:none}
+.rv-ms-m{display:flex;flex-direction:column;min-width:0}
+.rv-ms-m .small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-ms-n{font-variant-numeric:tabular-nums;font-weight:700;min-width:70px;text-align:right}
+.rv-ms.full .rv-ms-n{color:#2E7D32}
+.rv-ms-n.over{color:#B3261E}
+.rv-ms-c{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px 10px}
+.rv-ms-chip{font-size:12px;padding:3px 8px;background:#F2F2F2;color:#555}
+.rv-ms-chip.ok{background:#E6F4EA;color:#1E6B34}
+.rv-ms-chip.bad{background:#FDECEA;color:#8C1D18}
+.rv-snfold{margin-top:16px;border-top:1px solid #ddd;padding-top:8px}
+.rv-snfold>summary{cursor:pointer;color:#666;font-size:14px;padding:6px 0}
+@media (max-width:520px){.rv-camrow{flex-direction:column}}
+#sv-pflash.ok.look{background:#1C5FB8}
+/* 勾選多箱時：下面只留選取操作列，「完成入庫」那條先藏起來（兩條都貼底會疊在一起） */
+.rv:has(.rv-selbar) .rv-bar{display:none}
+.rv:has(.rv-selbar) .rv-more{padding-bottom:72px}

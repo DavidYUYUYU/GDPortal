@@ -355,6 +355,17 @@
   }
   const editable = () => B && (B.status === '進行中' || B.status === '部分入庫') && (!L || L.canEdit !== false);
 
+  /** 用箱號的到貨單：一台一台掃序號的區塊收起來（一般不用）；有掃過序號、或上次打開過，就維持打開 */
+  function snPart(hasC, kids) {
+    if (!hasC) return kids;
+    const el = X().el;
+    let open = B.lines.some((l) => l.sn);
+    try { if (localStorage.getItem('gd_recv_snopen') === '1') open = true; } catch (e) { /* 預設收起 */ }
+    const d = el('details', { class: 'rv-snfold' }, [el('summary', { text: '要記序號？一台一台掃序號（一般不用，掃箱號就好）' })].concat(kids.filter(Boolean)));
+    d.open = open;
+    d.addEventListener('toggle', () => { try { localStorage.setItem('gd_recv_snopen', d.open ? '1' : '0'); } catch (e) { /* 記不了沒關係 */ } });
+    return [d];
+  }
   function renderBatch() {
     const el = X().el;
     const ed = editable();
@@ -383,11 +394,13 @@
     const hasC = B.cartons && B.cartons.length;
     const kids = [header(B.id), head, el('div', { class: 'panel sv-body' }, [
       hasC ? cartonPanel() : boxBtn,
-      el('div', { class: 'label', text: hasC ? '型號（實到＝掃到的箱子；要補掃序號再點型號）' : '型號（點一個，用掃描槍或鏡頭一台一台掃）' }), linesBox,
+      hasC ? modelSummary() : null
+    ].concat(snPart(hasC, [
+      el('div', { class: 'label', text: hasC ? '型號（點一個型號，一台一台掃序號）' : '型號（點一個，用掃描槍或鏡頭一台一台掃）' }), linesBox,
       ed ? el('div', { class: 'admin-act' }, [el('button', { class: 'btn btn-outline btn-sm', text: '＋ 加型號', onclick: () => lineForm(null) })]) : null,
       scanPanel(),
       ed ? el('div', { class: 'admin-act' }, [el('button', { class: 'copy', text: '📦 拍外箱標籤讀整張序號（照片，備用）', onclick: () => boxPhoto() })]) : null
-    ])];
+    ])))];
     kids.push(el('div', { class: 'sendbar rv-bar' }, [
       el('span', { class: 'sendbar-t', text: '已入庫 ' + B.got + ' / ' + B.qty + ' 台' }),
       el('button', { class: 'btn btn-ghost', text: '匯出 Excel', onclick: () => exportXlsx(false) }),
@@ -422,8 +435,13 @@
     wrap.appendChild(el('div', { class: 'sl-bar rv-c-bar' }, [bar]));
     const msg = el('div', { class: 'rv-msg', 'aria-live': 'polite', 'aria-atomic': 'true' });
     if (ed) {
-      wrap.appendChild(el('button', { class: 'btn btn-primary rv-box', text: '📷 用鏡頭掃箱號', onclick: () => S().openCamera(onCarton, true, { noPhoto: true, title: '掃箱號', formats: ['CODE_128'] }) }));
-      const inp = el('input', { type: 'search', class: 'sv-q sv-scan rv-scan rv-cscan', placeholder: '掃描槍掃箱號或棧板號，或輸入後按 Enter', 'aria-label': '掃箱號', autocomplete: 'off', inputmode: 'numeric', enterkeyhint: 'go' });
+      // 查箱模式：掃了只顯示箱子裡有什麼，不會算到貨（拆箱、找貨用）
+      const camBtn = el('button', { class: 'btn btn-primary rv-box', text: lookMode ? '📷 用鏡頭查箱' : '📷 用鏡頭掃箱號',
+        onclick: () => S().openCamera(lookMode ? onLook : onCarton, true, { noPhoto: true, title: lookMode ? '查箱（只查，不入庫）' : '掃箱號', formats: ['CODE_128'] }) });
+      const lookBtn = el('button', { type: 'button', class: 'btn ' + (lookMode ? 'btn-primary rv-lookon' : 'btn-outline') + ' rv-lookbtn', 'aria-pressed': String(lookMode),
+        text: lookMode ? '✕ 結束查箱' : '🔍 查箱（不入庫）', onclick: () => { lookMode = !lookMode; lookLast = null; redrawCartons(true); const ci = document.querySelector('.rv-cscan'); if (ci) ci.focus({ preventScroll: true }); } });
+      wrap.appendChild(el('div', { class: 'rv-camrow' }, [camBtn, lookBtn]));
+      const inp = el('input', { type: 'search', class: 'sv-q sv-scan rv-scan rv-cscan' + (lookMode ? ' rv-lookin' : ''), placeholder: lookMode ? '查箱：掃箱號或棧板號，只顯示內容，不會入庫' : '掃描槍掃箱號或棧板號，或輸入後按 Enter', 'aria-label': '掃箱號', autocomplete: 'off', inputmode: 'numeric', enterkeyhint: 'go' });
       // 掃描槍：有送 Enter 或 Tab 就收；沒設定結尾鍵的槍，用「打字速度」判斷（槍一秒打幾十個字，人打不出來），停下 0.09 秒就自動收
       let t0 = 0, tl = 0, gt = 0;
       const take = () => { clearTimeout(gt); const v = inp.value; inp.value = ''; t0 = 0; gunIn(v); };
@@ -440,6 +458,7 @@
       });
       wrap.appendChild(inp);
     }
+    if (lookMode) { const lk = el('div', { class: 'rv-look', 'aria-live': 'polite', 'aria-atomic': 'true' }); wrap.appendChild(lk); wrap._look = lk; drawLook(); }
     wrap.appendChild(msg);
     wrap._msg = msg;
     const pend = el('div', { class: 'rv-pend', 'aria-live': 'polite' }); wrap.appendChild(pend); wrap._pend = pend;
@@ -453,11 +472,12 @@
     wrap.appendChild(el('details', { class: 'help' }, [el('summary', { text: '使用說明：掃箱號入庫' })].concat([
       '1. 對準外箱上「(00)」開頭的大條碼（箱號），嗶一聲就是那一箱到了；混裝箱會一次算進所有型號。',
       '2. 手機按「📷 用鏡頭掃箱號」，把條碼放進框裡，按下面大大的「掃描」：按一下讀一箱、按住不放就連續讀，放開就停。只讀框裡的條碼，棧板上旁邊的箱子入鏡也不會讀錯。想要對準就自動讀，可以切到上面的「自動連續」（會記住）。一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃（槍有沒有設定掃完送 Enter 都可以，也不用先點輸入框）。同一箱一直對著不會重複算。掃錯（已經掃過、或不在這批明細）不會停下來：失敗聲＋紅字、這次不算，記在「掃入失敗」；按「完成入庫」時會列出來，真的要算的再補登記，不小心掃錯的直接完成就好。',
-      '3. 同一箱掃第二次、或掃到明細裡沒有的箱子：會「嗶嗶」並停下來（鏡頭和掃描槍都一樣）。按「不要，繼續掃」就略過；真的要入庫按「確定」：重複的會多算一次數量、記「重複登記」；明細外的可以填型號和數量。掃錯按「↩ 復原上一箱」。',
+      '3. 掃錯（同一箱掃第二次、或不在這批明細）：「嘟—」一聲、紅字，這次不算，直接掃下一箱就好（不會停下來）。這些會記在紅色的「掃入失敗」，按「完成入庫」時會列出來：真的要算的再補登記，不小心掃錯的不用管。',
       '4. 掃到棧板號（1004… 開頭）會問要不要整板確認：整板沒拆、確定都在才按。',
-      '5. 有破損或短少：展開棧板、點那一箱，選「破損」或「短少」並填實到數量。',
-      '6. 要一次改很多箱：按「☐ 選取」，勾箱子（或「全選這板」），下面選「改回未到／標記到貨／破損／短少」；整板確認可以用「↩ 復原上一個動作」一次退回。只是測試要重來的話，直接作廢這張到貨單、重新匯入最快。',
-      '7. 掃完按「匯出 Excel」：可以勾要哪幾張表、每張表要哪些欄位（會記住，寄信也用同一份）；「完成入庫」時沒掃到的箱子會列在短少裡。'
+      '5. 只想知道某一箱裝什麼（拆箱、找貨）：按「🔍 查箱（不入庫）」再掃，只顯示內容，不會算到貨；查完按「✕ 結束查箱」。下面的「型號彙總」點一個型號，可以看它在哪幾箱、哪幾箱到了。',
+      '6. 有破損或短少：展開棧板、點那一箱，選「破損」或「短少」並填實到數量。',
+      '7. 要一次改很多箱：按「☐ 選取」，勾箱子（或「全選這板」），下面選「改回未到／標記到貨／破損／短少」；整板確認可以用「↩ 復原上一個動作」一次退回。只是測試要重來的話，直接作廢這張到貨單、重新匯入最快。',
+      '8. 掃完按「匯出 Excel」：可以勾要哪幾張表、每張表要哪些欄位（會記住，寄信也用同一份）；「完成入庫」時沒掃到的箱子會列在短少裡。'
     ].map((t) => el('p', { class: 'small', text: t })))));
     // 依棧板列出每一箱：平常點一箱可以標破損／短少；按「選取」可以勾好幾箱一次改
     wrap.appendChild(el('div', { class: 'rv-c-lh' }, [el('b', { text: '箱子清單' }),
@@ -550,6 +570,7 @@
       nEl.textContent = l.got + ' / ' + l.qty + (l.sn ? '（序號 ' + l.sn + '）' : '');
       const b2 = btn.querySelector('.sl-bar-in'); if (b2) { b2.style.width = (l.qty ? Math.min(100, Math.round(l.got / l.qty * 100)) : 0) + '%'; b2.classList.toggle('ok', l.got >= l.qty && l.qty > 0); }
     });
+    const ms = document.querySelector('.rv-ms-list'); if (ms) fillSummary(ms);
     const tot = document.getElementById('rv-tot'); if (tot) { B.got = B.lines.reduce((t, l) => t + l.got, 0); tot.textContent = B.got + ' / ' + B.qty; }
   }
   function showMsg(msg, r) {
@@ -595,11 +616,75 @@
     if (keepScroll) window.scrollTo(0, sy);
   }
   /** 掃到一個碼：先用手上的明細判斷（馬上有反應），再排隊送到後端 */
+  let lookMode = false, lookLast = null;
+  /** 查箱：只看，不改任何東西 */
+  function onLook(raw) {
+    const code = cCode(raw);
+    if (!code) return { ok: false, text: '' };
+    const c = B.cartons.find((x) => x.carton === code);
+    let r;
+    if (c) {
+      const st = c.st ? c.st + (c.at && c.at !== '剛剛' ? '（' + c.at + (c.by ? ' ' + c.by : '') + '）' : '') : '未到';
+      r = { ok: true, title: '箱號 …' + code.slice(-6), sub: (c.pallet ? '棧板 …' + c.pallet.slice(-6) + '・' : '') + st, items: c.items.map((x) => x.model + ' ×' + x.qty), text: '…' + code.slice(-6) + '：' + c.items.map((x) => x.model + ' ×' + x.qty).join('、') + '（' + st + '）' };
+    } else {
+      const pal = B.cartons.filter((x) => x.pallet === code);
+      if (pal.length) {
+        const sum = {};
+        pal.forEach((x) => x.items.forEach((y) => { sum[y.model] = (sum[y.model] || 0) + y.qty; }));
+        const g = pal.filter((x) => x.st).length;
+        r = { ok: true, title: '棧板 …' + code.slice(-6), sub: pal.length + ' 箱・已到 ' + g + ' 箱', items: Object.keys(sum).map((m) => m + ' ×' + sum[m]), text: '棧板 …' + code.slice(-6) + '：' + pal.length + ' 箱，已到 ' + g + ' 箱' };
+      } else r = { ok: false, title: code, sub: '不在這批明細裡', items: [], text: '✗ ' + code + ' 不在這批明細裡' };
+    }
+    S().beep(r.ok, { text: r.ok ? '🔍 查箱（沒有入庫）' : '✗ 不在這批明細', cls: 'look' });
+    lookLast = r; drawLook();
+    return r;
+  }
+  function drawLook() {
+    const box = cPanel && cPanel._look; if (!box) return;
+    const el = X().el; box.textContent = '';
+    if (!lookLast) { box.appendChild(el('p', { class: 'small', text: '查箱模式：掃箱號或棧板號，這裡會顯示裡面有什麼。只查，不會算到貨。' })); return; }
+    box.className = 'rv-look' + (lookLast.ok ? '' : ' bad');
+    box.appendChild(el('div', {}, [el('b', { text: lookLast.title + '（只查，沒有入庫）' })]));
+    box.appendChild(el('div', { class: 'small', text: lookLast.sub }));
+    if (lookLast.items.length) box.appendChild(el('div', { class: 'rv-look-it', text: lookLast.items.join('、') }));
+  }
+  /* ---------- 型號彙總（用箱號的到貨單）：照掃到的箱子算；點型號看在哪幾箱 ---------- */
+  const msOpen = new Set();
+  function modelSummary() {
+    const el = X().el, box = el('div', { class: 'rv-msum' });
+    box.appendChild(el('div', { class: 'label', text: '型號彙總（照掃到的箱子算，點型號看在哪幾箱）' }));
+    const list = el('div', { class: 'rv-ms-list' }); box.appendChild(list);
+    box._list = list; fillSummary(list);
+    return box;
+  }
+  function fillSummary(list) {
+    const el = X().el; list.textContent = '';
+    B.lines.forEach((l) => {
+      const k = key(l.model), boxes = B.cartons.filter((c) => c.items.some((x) => key(x.model) === k));
+      const g = boxes.filter((c) => c.st).length, full = l.qty && l.got >= l.qty;
+      const d = el('details', { class: 'rv-ms' + (full ? ' full' : ''), 'data-m': l.model }, [
+        el('summary', {}, [
+          el('span', { class: 'rv-ms-m' }, [el('b', { text: l.model }), l.name ? el('span', { class: 'muted small', text: l.name }) : null]),
+          el('span', { class: 'small muted rv-ms-b', text: boxes.length ? g + ' / ' + boxes.length + ' 箱' : '' }),
+          el('span', { class: 'rv-ms-n' + (l.got > l.qty ? ' over' : ''), text: l.got + ' / ' + l.qty })])]);
+      if (msOpen.has(l.model)) d.open = true;
+      d.addEventListener('toggle', () => { if (d.open) msOpen.add(l.model); else msOpen.delete(l.model); });
+      const chips = el('div', { class: 'rv-ms-c' });
+      if (!boxes.length) chips.appendChild(el('span', { class: 'small muted', text: '這個型號不在任何箱子裡（手動加的）' }));
+      boxes.forEach((c) => {
+        const q = c.items.filter((x) => key(x.model) === k).reduce((t, x) => t + x.qty, 0);
+        chips.appendChild(el('span', { class: 'rv-ms-chip ' + (c.st === '已到' ? 'ok' : c.st ? 'bad' : ''), text: '…' + c.carton.slice(-6) + ' ×' + q + '　' + (c.st || '未到') }));
+      });
+      d.appendChild(chips);
+      list.appendChild(d);
+    });
+  }
   /** 掃描槍收到一個條碼：依序處理（核對中收到的下一個先排隊，不會掉） */
   const gq = [];
   let gBusy = false;
   function gunIn(v) {
     if (!String(v || '').trim()) return;
+    if (lookMode) { onLook(v); return; }
     // 有提醒還沒處理：掃描槍也停下來，不收下一個
     if (cPause) { S().beep(false); X().toast('請先處理上面的提醒（按「不要，繼續掃」或「確定」）'); return; }
     gq.push(v); gunRun();
