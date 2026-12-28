@@ -652,7 +652,7 @@
   const msOpen = new Set();
   function modelSummary() {
     const el = X().el, box = el('div', { class: 'rv-msum' });
-    box.appendChild(el('div', { class: 'label', text: '型號彙總（照掃到的箱子算，點型號看在哪幾箱）' }));
+    box.appendChild(el('div', { class: 'label', text: '型號彙總（照掃到的箱子算；點型號看在哪幾箱，漏掃的箱子點一下就能標記到貨）' }));
     const list = el('div', { class: 'rv-ms-list' }); box.appendChild(list);
     box._list = list; fillSummary(list);
     return box;
@@ -673,7 +673,9 @@
       if (!boxes.length) chips.appendChild(el('span', { class: 'small muted', text: '這個型號不在任何箱子裡（手動加的）' }));
       boxes.forEach((c) => {
         const q = c.items.filter((x) => key(x.model) === k).reduce((t, x) => t + x.qty, 0);
-        chips.appendChild(el('span', { class: 'rv-ms-chip ' + (c.st === '已到' ? 'ok' : c.st ? 'bad' : ''), text: '…' + c.carton.slice(-6) + ' ×' + q + '　' + (c.st || '未到') }));
+        // 點箱號＝打開那一箱（漏掃的直接在這裡標「已到」，不用去棧板裡找）
+        chips.appendChild(el('button', { type: 'button', class: 'rv-ms-chip ' + (c.st === '已到' ? 'ok' : c.st ? 'bad' : ''), 'aria-label': '箱號 ' + c.carton + '，' + (c.st || '未到') + '，點一下修改',
+          onclick: () => cartonForm(c), disabled: !editable() && !c.st }, ['…' + c.carton.slice(-6) + ' ×' + q + '　' + (c.st || '未到'), editable() && !c.st ? el('b', { class: 'rv-ms-go', text: '標記到貨 ›' }) : null]));
       });
       d.appendChild(chips);
       list.appendChild(d);
@@ -766,7 +768,7 @@
     const draw = () => {
       box.textContent = '';
       if (!fails.length) { box.appendChild(el('p', { class: 'small ok', text: '沒有掃入失敗的箱子' })); return; }
-      box.appendChild(el('p', { class: 'small', text: '下面這些剛剛掃了但沒算進數量。不小心掃錯的不用管；真的要算的，按右邊的按鈕補登記。' }));
+      box.appendChild(el('p', { class: 'small', text: '下面這些剛剛掃了但沒算進數量。不小心掃錯的不用管；真的要算的，按「再登記一次」或「登記成明細外」補登記。' }));
       fails.forEach((f) => {
         const msg = el('span', { class: 'small warn' });
         const why = f.kind === 'dup' ? '已經掃過' + (f.what ? '（' + f.what + '）' : '') : '不在這批明細';
@@ -778,7 +780,7 @@
           try { if (f.kind === 'dup') await forceDup(f.code); else await forceExtra(f.code, form); dropFail(f.code); draw(); if (onChange) onChange(); }
           catch (e) { btn.disabled = false; msg.textContent = e.message; }
         });
-        const x = el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: '掃錯，刪掉', onclick: () => { dropFail(f.code); draw(); if (onChange) onChange(); } });
+        const x = el('button', { type: 'button', class: 'btn btn-outline btn-sm rv-failx', text: '🗑 掃錯，刪掉', onclick: () => { dropFail(f.code); draw(); if (onChange) onChange(); } });
         box.appendChild(el('div', { class: 'rv-failrow' }, [
           el('div', {}, [el('b', { text: (f.kind === 'dup' ? '…' + f.code.slice(-6) : f.code) }), el('span', { class: 'small', text: '　' + why + '・' + f.at + (f.n > 1 ? '・掃了 ' + f.n + ' 次' : '') })]),
           form, el('div', { class: 'rv-failact' }, [btn, x]), msg]));
@@ -971,7 +973,7 @@
     go.addEventListener('click', async () => {
       try {
         await X().api('recv.cartonMark', { id: B.id, carton: c.carton, st: st, note: note.value, items: c.items.map((x, i) => ({ model: x.model, got: ins[i].value })) });
-        closeModal(); await openBatch(B.id);
+        const y = window.scrollY; closeModal(); await openBatch(B.id); window.scrollTo(0, y);   // 留在原來的位置（例如型號彙總）
       } catch (e) { msg.textContent = e.message; }
     });
     modal('箱號 ' + c.carton, [
@@ -980,7 +982,7 @@
         el('tbody', {}, c.items.map((x, i) => el('tr', {}, [el('td', { text: x.model }), el('td', { text: String(x.qty) }), el('td', {}, [ins[i]]), el('td', { text: x.ref || '' })])))]),
       field('狀態', el('div', { class: 'chips' }, btns)), field('備註', note), msg,
       el('div', { class: 'mact' }, [
-        ed && c.st ? el('button', { class: 'btn btn-ghost', text: '改回未到', onclick: () => { closeModal(); uncarton(c.carton); } }) : null,
+        ed && c.st ? el('button', { class: 'btn btn-outline rv-failx', text: '↩ 改回未到', onclick: () => { closeModal(); uncarton(c.carton); } }) : null,
         el('button', { class: 'btn btn-outline', text: '取消', onclick: closeModal }), go])]);
   }
 

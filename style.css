@@ -1028,3 +1028,10 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 /* 勾選多箱時：下面只留選取操作列，「完成入庫」那條先藏起來（兩條都貼底會疊在一起） */
 .rv:has(.rv-selbar) .rv-bar{display:none}
 .rv:has(.rv-selbar) .rv-more{padding-bottom:72px}
+.rv-ms-chip{border:1px solid #ccc;cursor:pointer;font:inherit;font-size:13px;padding:6px 10px;display:inline-flex;gap:8px;align-items:center}
+.rv-ms-chip.ok{border-color:#9ccfa8}
+.rv-ms-chip.bad{border-color:#f0a8a2}
+.rv-ms-chip:not(.ok):not(.bad){background:#fff;border-color:#888;color:#222}
+.rv-ms-go{color:#1C5FB8;font-size:12px}
+.rv-ms-chip:disabled{cursor:default;opacity:.7}
+.rv-failx{color:#B3261E!important;border-color:#B3261E!important;background:#fff}
