@@ -1,4 +1,4 @@
-/* GD 業務總入口 — 掃條碼（樣品借還、到貨入庫共用）v1.10.0
+/* GD 業務總入口 — 掃條碼（樣品借還、到貨入庫共用）v1.15.4（連續讀、上中下輪流看、可讀歪的；音效檔＋畫面閃）
  * window.GDScan.openCamera(onCode, keep)：onCode(code) 回傳 { ok, text, add: { label, fn } }
  * 鏡頭：Chrome 用內建 BarcodeDetector；iPhone 用 lib/zxing.min.js（用到才載入）。也可以「改用拍照」。
  */
@@ -21,14 +21,52 @@
   let camStop = null;
   function closeCam() { const m = document.getElementById('scan-modal'); if (m) m.remove(); }
 
-  /** 掃到時：成功短嗶、失敗低音，手機會震動（安靜的辦公室也知道有沒有掃到） */
+  /** 掃到時的聲音：成功「嗶嗶」、重複／錯誤「嘟—嘟—嘟」。
+   *  用音效檔（lib/sounds/*.wav）播：iPhone 開靜音模式時，網頁的合成聲音會被靜音，音效檔像影片聲音一樣還是會響。
+   *  第一次要在使用者按按鈕或掃描槍輸入時「解鎖」（瀏覽器規定），之後每次掃到都能馬上響。
+   *  Android 另外會震動；另外鏡頭畫面會閃綠色 ✓／紅色 ✗（沒聲音也看得到） */
+  const SND = {};
+  function sndEl(k) {
+    if (!SND[k]) { const a = new Audio('lib/sounds/' + k + '.wav'); a.preload = 'auto'; a.setAttribute('playsinline', ''); SND[k] = a; }
+    return SND[k];
+  }
+  function unlockSound() {
+    if (unlockSound.done) return;
+    unlockSound.done = true;
+    ['ok', 'bad'].forEach((k) => { const a = sndEl(k); a.muted = true; const p = a.play(); if (p && p.then) p.then(() => { a.pause(); a.currentTime = 0; a.muted = false; }).catch(() => { a.muted = false; unlockSound.done = false; }); else { a.muted = false; } });
+  }
+  // 使用者第一次點畫面或按鍵（掃描槍也算）就解鎖
+  ['pointerdown', 'keydown', 'touchend'].forEach((ev) => document.addEventListener(ev, unlockSound, { capture: true, passive: true }));
+  let flashFn = null;
   function beep(ok) {
+    const k = ok ? 'ok' : 'bad';
+    let played = false;
+    try {
+      const a = sndEl(k);
+      if (!a.paused) a.pause();
+      a.currentTime = 0; a.muted = false; a.volume = 1;
+      const p = a.play(); played = true;
+      if (p && p.catch) p.catch(() => synth(ok));
+    } catch (e) { /* 換合成聲音 */ }
+    if (!played) synth(ok);
+    if (navigator.vibrate) navigator.vibrate(ok ? 60 : [120, 80, 120, 80, 200]);
+    if (flashFn) flashFn(ok); else pageFlash(ok);
+  }
+  /** 沒開鏡頭（用掃描槍）時：畫面上方閃一條綠色／紅色 */
+  function pageFlash(ok) {
+    let f = document.getElementById('sv-pflash');
+    if (!f) { f = document.createElement('div'); f.id = 'sv-pflash'; f.setAttribute('aria-hidden', 'true'); document.body.appendChild(f); }
+    f.className = ''; void f.offsetWidth; f.className = ok ? 'ok' : 'bad';
+    f.textContent = ok ? '✓ 已掃入' : '✗ 請看提醒';
+    clearTimeout(pageFlash.t); pageFlash.t = setTimeout(() => { f.className = ''; }, ok ? 650 : 1500);
+  }
+  function synth(ok) {
     try {
       const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-      const a = beep.ctx || (beep.ctx = new C()), o = a.createOscillator(), g = a.createGain();
-      o.frequency.value = ok ? 1200 : 300; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + (ok ? 0.08 : 0.25));
+      const a = beep.ctx || (beep.ctx = new C()); if (a.state === 'suspended') a.resume();
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = 'square'; o.frequency.value = ok ? 1800 : 300; g.gain.value = 0.15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + (ok ? 0.12 : 0.4));
     } catch (e) { /* 沒聲音也沒關係 */ }
-    if (navigator.vibrate) navigator.vibrate(ok ? 40 : [80, 60, 80]);
   }
 
   /* ---------- 手機／電腦鏡頭掃條碼 ---------- */
@@ -46,29 +84,45 @@
   /** 條碼內容整理：去掉「S/N:」「SN」這類前綴和空白 */
   function cleanCode(t) { return String(t || '').trim().replace(/^(s\/?n|serial(\s*no\.?)?)\s*[:：#]?\s*/i, '').trim(); }
 
-  /** ZXing 解一張畫面：只看中間橫條（綠框那一段），解析度高、比整張快又準 */
-  function zxDecoder() {
+  /** ZXing 解一格畫面（iPhone 沒有內建條碼辨識，用這個）。
+   *  每次輪流看不同位置：中間、偏上、偏下的橫條；每隔幾次也轉 ±8° 看（標籤拿歪了也讀得到）。
+   *  formats：只找需要的格式（到貨箱號只要 Code 128）會快很多；平常用快速模式，每 4 次用一次仔細模式。 */
+  const ALL_FMT = ['CODE_128', 'CODE_39', 'CODE_93', 'EAN_13', 'EAN_8', 'UPC_A', 'UPC_E', 'ITF', 'CODABAR', 'QR_CODE', 'DATA_MATRIX'];
+  function zxDecoder(formats) {
     const Z = window.ZXing;
-    const hints = new Map();
-    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, ['CODE_128', 'CODE_39', 'CODE_93', 'EAN_13', 'EAN_8', 'UPC_A', 'UPC_E', 'ITF', 'CODABAR', 'QR_CODE', 'DATA_MATRIX']
-      .map((f) => Z.BarcodeFormat[f]).filter((f) => f !== undefined));
-    hints.set(Z.DecodeHintType.TRY_HARDER, true);
-    const reader = new Z.MultiFormatReader(); reader.setHints(hints);
+    const mk = (hard) => {
+      const hints = new Map();
+      hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, (formats && formats.length ? formats : ALL_FMT).map((f) => Z.BarcodeFormat[f]).filter((f) => f !== undefined));
+      if (hard) hints.set(Z.DecodeHintType.TRY_HARDER, true);
+      const r = new Z.MultiFormatReader(); r.setHints(hints); return r;
+    };
+    const fast = mk(false), hard = mk(true);
     const cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
-    return (src, w, h) => {
-      // 中間 40% 高的橫條、左右各留 5%（條碼通常橫放在綠框裡）
-      const sx = Math.round(w * 0.05), sy = Math.round(h * 0.3), sw = Math.round(w * 0.9), sh = Math.round(h * 0.4);
-      const k = Math.min(1, 1600 / sw);
+    const BANDS = [[0.3, 0.4], [0.08, 0.42], [0.5, 0.42]];   // [上緣, 高度]（佔畫面比例）
+    let n = 0;
+    const one = (src, w, h, band, rot, reader) => {
+      const sx = Math.round(w * 0.04), sw = Math.round(w * 0.92), sy = Math.round(h * band[0]), sh = Math.round(h * band[1]);
+      const k = Math.min(1, 1280 / sw);
       cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
-      g.drawImage(src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+      if (rot) {
+        // 轉一點點：以這個橫條的中心旋轉（標籤拿歪時把條碼轉正）
+        g.save(); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+        g.translate(cv.width / 2, cv.height / 2); g.rotate(rot * Math.PI / 180); g.scale(k, k);
+        g.drawImage(src, -(sx + sw / 2), -(sy + sh / 2));
+        g.restore();
+      } else g.drawImage(src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
       try {
-        const bmp = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)));
-        const r = reader.decode(bmp); reader.reset();
+        const r = reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))); reader.reset();
         return r && r.getText ? r.getText() : '';
       } catch (e) { try { reader.reset(); } catch (e2) { /* 沒關係 */ } return ''; }
     };
+    return (src, w, h) => {
+      const i = n++;
+      const band = BANDS[i % 3];
+      const rot = i % 4 === 3 ? (i % 8 === 3 ? 8 : -8) : 0;
+      return one(src, w, h, band, rot, i % 4 === 2 ? hard : fast);
+    };
   }
-
   /** 照片讀條碼：照片很大，先縮到寬 2000 以內，依序試中間橫條、上半、下半、整張 */
   function photoDecode(img) {
     const W = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, 2000 / Math.max(W, H));
@@ -116,13 +170,20 @@
     let stream = null, timer = 0, closed = false, lastCode = '', lastAt = 0, busy = false, paused = false;
     const done = () => {
       if (closed) return;
-      closed = true; clearInterval(timer); camStop = null;
+      closed = true; clearTimeout(timer); camStop = null; flashFn = null;
       if (stream) stream.getTracks().forEach((t) => t.stop());
       closeCam();
     };
     stop.addEventListener('click', done);
     // noPhoto：只用即時掃描（到貨入庫用；不出現「改用拍照」）
-    camModal(opt.title || '掃條碼', [el('div', { class: 'sv-cambox' }, [video, el('span', { class: 'sv-aim' })]), msg, act, el('div', { class: 'mact' }, opt.noPhoto ? [stop] : [shotBtn, shot, stop])]);
+    unlockSound();
+    const flash = el('span', { class: 'sv-flash', 'aria-hidden': 'true' });
+    const box = el('div', { class: 'sv-cambox' }, [video, el('span', { class: 'sv-aim' }), flash]);
+    camModal(opt.title || '掃條碼', [box, msg, act, el('div', { class: 'mact' }, opt.noPhoto ? [stop] : [shotBtn, shot, stop])]);
+    // 掃到時鏡頭畫面閃一下：綠色 ✓＝入庫了、紅色 ✗＝重複或錯誤
+    let ft = 0;
+    flashFn = (ok) => { flash.textContent = ok ? '✓' : '✗'; flash.className = 'sv-flash on ' + (ok ? 'ok' : 'bad'); box.classList.remove('hit-ok', 'hit-bad'); void box.offsetWidth; box.classList.add(ok ? 'hit-ok' : 'hit-bad');
+      clearTimeout(ft); ft = setTimeout(() => { flash.className = 'sv-flash'; box.classList.remove('hit-ok', 'hit-bad'); }, ok ? 700 : 1400); };
     camStop = done;
     const got = (raw) => {
       const code = cleanCode(raw);
@@ -163,22 +224,27 @@
         if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* 不支援自動對焦設定 */ }
       let decode;
       if ('BarcodeDetector' in window) {
-        const det = new window.BarcodeDetector({ formats: ['code_128', 'code_39', 'code_93', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'codabar', 'qr_code', 'data_matrix'] });
+        const want = (opt.formats && opt.formats.length ? opt.formats : ALL_FMT).map((f) => f.toLowerCase());
+        let sup = want; try { const ok = await window.BarcodeDetector.getSupportedFormats(); sup = want.filter((f) => ok.indexOf(f) >= 0); } catch (e) { /* 舊版沒有這個函式 */ }
+        const det = new window.BarcodeDetector({ formats: sup.length ? sup : want });
         decode = async () => { const r = await det.detect(video); return r && r[0] ? r[0].rawValue : ''; };
       } else {
         msg.textContent = '載入掃描程式…（第一次約 330KB）';
         await loadScript('lib/zxing.min.js');
         if (closed) return;
-        const zx = zxDecoder();
+        const zx = zxDecoder(opt.formats);
         decode = async () => zx(video, video.videoWidth, video.videoHeight);
       }
       msg.textContent = '把條碼放進綠框，離 15～25 公分，對焦清楚就會自動讀到';
-      timer = setInterval(async () => {
-        if (closed || busy || video.readyState < 2 || !video.videoWidth) return;
-        busy = true;
-        try { const c = await decode(); if (c) got(c); } catch (e) { /* 這一格沒掃到 */ }
-        busy = false;
-      }, 180);
+      // 一直讀：讀完一格馬上讀下一格（中間讓畫面喘口氣），比固定每 0.18 秒一次快很多
+      const tick = async () => {
+        if (closed) return;
+        if (!paused && video.readyState >= 2 && video.videoWidth) {
+          try { const c = await decode(); if (c) got(c); } catch (e) { /* 這一格沒掃到 */ }
+        }
+        timer = setTimeout(tick, 15);
+      };
+      tick();
     } catch (e) {
       msg.textContent = /Permission|NotAllowed/i.test(String(e && e.name || e)) ? '沒有鏡頭權限：請在瀏覽器允許使用相機（iPhone：設定 → Safari → 相機）' : '開不了鏡頭：' + (e.message || e);
       msg.className = 'small sv-cammsg bad';
@@ -289,6 +355,6 @@
     return out;
   }
 
-  window.GDScan = { openCamera: function (onCode, keep, opt) { return openCamera(onCode, keep, opt); }, cleanCode: cleanCode, beep: beep, loadScript: loadScript,
+  window.GDScan = { openCamera: function (onCode, keep, opt) { return openCamera(onCode, keep, opt); }, cleanCode: cleanCode, beep: beep, unlockSound: unlockSound, loadScript: loadScript,
     stop: function () { if (camStop) camStop(); }, pickPhoto: pickPhoto, decodePhoto: decodePhoto, classify: classify, multiDecode: multiDecode, multiDecodeAll: multiDecodeAll };
 })();

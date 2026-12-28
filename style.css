@@ -961,3 +961,14 @@ canvas.dc-img{max-width:100%;height:auto;display:block}
 .rv-cbox .rv-msg{min-height:0}
 .rv-cbox .rv-msg:empty{display:none}
 .rv-c-act{height:36px;min-height:36px;overflow:hidden}
+/* v1.15.4 掃到時的畫面確認 */
+.sv-cambox{position:relative}
+.sv-cambox.hit-ok{box-shadow:0 0 0 6px #2E9E4A}
+.sv-cambox.hit-bad{box-shadow:0 0 0 6px #D93025}
+.sv-flash{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:96px;font-weight:900;color:#fff;opacity:0;pointer-events:none;transition:opacity .15s}
+.sv-flash.on{opacity:1}
+.sv-flash.ok{background:rgba(46,158,74,.45)}
+.sv-flash.bad{background:rgba(217,48,37,.5)}
+#sv-pflash{position:fixed;left:0;right:0;top:0;z-index:5000;height:0;overflow:hidden;color:#fff;font-weight:900;font-size:22px;display:flex;align-items:center;justify-content:center;transition:height .12s;pointer-events:none}
+#sv-pflash.ok{height:56px;background:#2E9E4A}
+#sv-pflash.bad{height:56px;background:#D93025}
