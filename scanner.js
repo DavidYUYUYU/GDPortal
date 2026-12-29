@@ -71,6 +71,16 @@
 
   /* ---------- 手機／電腦鏡頭掃條碼 ---------- */
 
+  /** 掃描引擎：zxing-cpp 的 WebAssembly 版（比原本的 JS 版準很多、也快；實測真實箱子標籤 JS 版讀不到的它都讀得到）。載入失敗就退回 JS 版 */
+  const WFMT = { CODE_128: 'Code128', CODE_39: 'Code39', CODE_93: 'Code93', EAN_13: 'EAN-13', EAN_8: 'EAN-8', UPC_A: 'UPC-A', UPC_E: 'UPC-E', ITF: 'ITF', QR_CODE: 'QRCode', DATA_MATRIX: 'DataMatrix', PDF_417: 'PDF417', CODABAR: 'Codabar', AZTEC: 'Aztec' };
+  function wasmReady() {
+    if (!wasmReady.p) {
+      wasmReady.p = (typeof WebAssembly === 'object' ? loadScript('lib/zxing-wasm.js') : Promise.reject(new Error('no wasm')))
+        .then(() => window.ZXingWASM.prepareZXingModule({ overrides: { locateFile: (f) => 'lib/' + f }, fireImmediately: true }))
+        .then(() => true).catch(() => false);
+    }
+    return wasmReady.p;
+  }
   function loadScript(src) {
     loadScript.p = loadScript.p || {};
     if (!loadScript.p[src]) loadScript.p[src] = new Promise((ok, bad) => {
@@ -292,7 +302,34 @@
       try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {};
         if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* 不支援自動對焦設定 */ }
       let decode, dn = 0, dms = 0, engine = 'BarcodeDetector' in window ? '內建' : 'ZXing';
-      if ('BarcodeDetector' in window) {
+      msg.textContent = '載入掃描程式…';
+      const useW = await wasmReady();
+      if (closed) return;
+      if (useW) {
+        // 只把瞄準框那一塊交給 zxing-cpp
+        engine = 'zxing-cpp';
+        const wf = (opt.formats && opt.formats.length ? opt.formats : ALL_FMT).map((f) => WFMT[f]).filter(Boolean);
+        const wc = document.createElement('canvas'), wg = wc.getContext('2d', { willReadFrequently: true });
+        let wi = 0;
+        decode = async (rect) => {
+          const W = video.videoWidth, H = video.videoHeight, r = rect || { x: 0, y: 0, w: 1, h: 1 };
+          const sx = Math.round(W * r.x), sy = Math.round(H * r.y), sw = Math.max(1, Math.round(W * r.w)), sh = Math.max(1, Math.round(H * r.h));
+          // 輪流：原尺寸、放大 1.5 倍、仔細找＋轉向、放大 2.5 倍（條碼很小、線只有 1～2 像素時放大才讀得到）
+          const step = wi++ % 4, hard = step === 2;
+          const k = Math.min([1, 1.5, 1, 2.5][step], 2400 / sw);
+          wc.width = Math.round(sw * k); wc.height = Math.round(sh * k);
+          wg.imageSmoothingQuality = 'high';
+          wg.drawImage(video, sx, sy, sw, sh, 0, 0, wc.width, wc.height);
+          const res = await window.ZXingWASM.readBarcodesFromImageData(wg.getImageData(0, 0, wc.width, wc.height), { formats: wf, tryHarder: hard, tryRotate: hard, maxNumberOfSymbols: 4 });
+          // 只收「中心在框中間」的：隔壁條碼只有邊緣幾條線伸進框裡，它也讀得到，要排除
+          const ch = wc.height, cw = wc.width;
+          const ok = (res || []).filter((x) => x && x.text && x.position).map((x) => {
+            const q = x.position, cy = (q.topLeft.y + q.topRight.y + q.bottomLeft.y + q.bottomRight.y) / 4, cx = (q.topLeft.x + q.topRight.x + q.bottomLeft.x + q.bottomRight.x) / 4;
+            return { t: x.text, dy: Math.abs(cy / ch - 0.5), dx: Math.abs(cx / cw - 0.5) };
+          }).filter((x) => x.dy < 0.3 && x.dx < 0.35).sort((a, b) => a.dy - b.dy);
+          return ok[0] ? ok[0].t : '';
+        };
+      } else if ('BarcodeDetector' in window) {
         const want = (opt.formats && opt.formats.length ? opt.formats : ALL_FMT).map((f) => f.toLowerCase());
         let sup = want; try { const ok = await window.BarcodeDetector.getSupportedFormats(); sup = want.filter((f) => ok.indexOf(f) >= 0); } catch (e) { /* 舊版沒有這個函式 */ }
         const det = new window.BarcodeDetector({ formats: sup.length ? sup : want });
