@@ -126,6 +126,7 @@
           el('span', { class: 'muted small', text: u.email + (u.pmOf && u.pmOf.length ? '｜訂貨 PM：' + u.pmOf.join('、') : '') + (u.brands ? '｜可訂貨：' + u.brands : '') + '｜可用 ' + u.sections.length + ' 個區塊' })
         ]),
         tag(u.role || '未設定', ROLE_CLS[u.role]),
+        u.ov && Object.keys(u.ov).length ? tag('個別設定 ' + Object.keys(u.ov).length + ' 項', 'warn') : null,
         u.on ? null : tag('停用', 'bad')
       ])));
     }
@@ -170,11 +171,10 @@
       field('備註', inp('au-note', u ? u.note : '', { maxlength: '200' })),
       el('label', { class: 'ck', for: 'au-on' }, [on, '啟用（取消勾選＝停用，馬上不能登入）'])
     ];
-    if (u) {
-      kids.push(el('div', { class: 'label', text: '目前可以用的區塊' }));
-      kids.push(el('p', { class: 'small', text: u.sections.length ? u.sections.map(titleOf).join('、') : '（沒有）' }));
-      kids.push(el('p', { class: 'muted small', text: '要開放或關閉某個區塊，到「區塊權限」分頁設定。' }));
-    }
+    // 可以看的區塊：每個區塊「跟著角色／開給他／不給他」，只影響這個人
+    const ov = u ? Object.assign({}, u.ov || {}) : {};
+    const ov0 = JSON.stringify(u ? u.ov || {} : {});
+    if (u) kids.push(secBox(u, ov));
     kids.push(el('div', { class: 'mact' }, [
       el('button', { class: 'btn btn-ghost', text: '取消', onclick: closeModal }),
       el('button', { class: 'btn btn-primary', text: isNew ? '新增' : '儲存', onclick: async (e) => {
@@ -183,11 +183,42 @@
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) { X().toast('Email 格式不對'); return; }
         if (u && u.on && !d.on && !window.confirm('停用 ' + (u.name || u.email) + '？停用後馬上不能登入。')) return;
         e.target.disabled = true;
-        try { A = await X().api('admin.saveUser', d); X().toast(isNew ? '已新增，對方用這個 Google 帳號登入就可以了' : '已儲存'); render(); }
+        try {
+          A = await X().api('admin.saveUser', d);
+          if (u && JSON.stringify(ov) !== ov0) A = await X().api('admin.saveUserSec', { email: u.email, ov: ov });
+          X().toast(isNew ? '已新增，對方用這個 Google 帳號登入就可以了' : '已儲存'); render();
+        }
         catch (err) { X().toast(err.message); e.target.disabled = false; }
       } })
     ]));
     modal(isNew ? '新增帳號' : (u.name || u.email), kids);
+  }
+
+  /** 帳號表單裡的「可以看的區塊」：ov 是這個人的個別設定（會直接改這個物件，按儲存才送出） */
+  const SENS_SEC = ['inventory', 'customer', 'si', 'stocklevel', 'receivables'];
+  function secBox(u, ov) {
+    const el = X().el;
+    const rows = el('div', { class: 'usec' });
+    const OPTS = [['', '跟著角色'], ['on', '開給他'], ['off', '不給他']];
+    const draw = () => {
+      rows.textContent = '';
+      A.perms.forEach((p) => {
+        const cur = ov[p.id] || '', can = cur ? cur === 'on' : (u.base || u.sections).indexOf(p.id) >= 0;
+        const seg = el('div', { class: 'usec-seg', role: 'group', 'aria-label': p.title }, OPTS.map(([k, t]) => el('button', { type: 'button', class: 'usec-b' + (cur === k ? ' on' : ''), 'aria-pressed': String(cur === k), text: t,
+          onclick: () => { if (k) ov[p.id] = k; else delete ov[p.id]; draw(); } })));
+        const sens = SENS_SEC.indexOf(p.id) >= 0;
+        rows.appendChild(el('div', { class: 'usec-row' + (cur ? ' set' : '') }, [
+          el('span', { class: 'usec-t' + (sens ? ' sens' : '') }, [p.title, sens ? el('span', { class: 'usec-tag', text: '敏感' }) : null]),
+          seg,
+          el('span', { class: 'usec-r ' + (can ? 'ok' : 'no'), text: can ? '看得到' : '看不到' })]));
+      });
+    };
+    draw();
+    const reset = el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: '全部恢復跟著角色', onclick: () => { Object.keys(ov).forEach((k) => delete ov[k]); draw(); } });
+    return el('div', { class: 'field' }, [
+      el('div', { class: 'usec-hd' }, [el('div', { class: 'label', text: '可以看的區塊' }), reset]),
+      rows,
+      el('p', { class: 'muted small', text: '個別設定只影響這個人，不會改到其他帳號；「跟著角色」照「區塊權限」分頁的設定。按下面的「儲存」才會生效。' })]);
   }
 
   /* ---------- 網站外觀：左上角名稱、副標、Logo ---------- */
