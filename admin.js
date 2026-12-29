@@ -67,6 +67,14 @@
       const pm = el('div', { class: 'field' }, [el('label', { text: '負責訂貨的品牌（訂貨 PM）' }), el('div', { class: 'nrow' }, cks.map((x) => x[2]))]);
       const syncPm = () => { pm.hidden = !(J.isAdmin && cks.length && (role.value === 'PM' || role.value === '管理者')); };
       role.addEventListener('change', syncPm); syncPm();
+      // 管理者核准時可以順便設定他看得到哪些區塊（指定審核人沒有這個權限，照角色）
+      const jov = {};
+      let sb = null;
+      if (J.isAdmin && A) {
+        sb = secBox(() => ({ email: p.email, role: role.value }), jov);
+        role.addEventListener('change', () => sb._redraw());
+      }
+      const sbWrap = sb ? el('details', { class: 'usec-fold' }, [el('summary', { text: '設定可以看的區塊（不設定＝跟著角色）' }), sb]) : null;
       const ok = el('button', { class: 'btn btn-primary', text: '核准加入' });
       const no = el('button', { class: 'btn btn-ghost', text: '拒絕' });
       ok.addEventListener('click', async () => {
@@ -74,6 +82,7 @@
         ok.disabled = no.disabled = true;
         try {
           J = await X().api('join.approve', { email: p.email, name: name.value.trim(), role: role.value, brands: brands.value.trim(), pmBrands: pm.hidden ? undefined : cks.filter((x) => x[1].checked).map((x) => x[0]) });
+          if (Object.keys(jov).length) await X().api('admin.saveUserSec', { email: p.email.toLowerCase(), ov: jov });
           X().toast('已核准，已寄 Email 通知 ' + (name.value.trim() || p.email));
           if (A) A = await X().api('admin.list');
           render();
@@ -91,6 +100,7 @@
         p.note ? el('p', { class: 'small', text: '說明：' + p.note }) : null,
         el('div', { class: 'grid2' }, [field('姓名', name), field('角色', role), field('可訂貨品牌', brands)]),
         pm,
+        sbWrap,
         el('div', { class: 'admin-act' }, [ok, no])
       ]));
     });
@@ -174,7 +184,9 @@
     // 可以看的區塊：每個區塊「跟著角色／開給他／不給他」，只影響這個人
     const ov = u ? Object.assign({}, u.ov || {}) : {};
     const ov0 = JSON.stringify(u ? u.ov || {} : {});
-    if (u) kids.push(secBox(u, ov));
+    const sb = secBox(() => ({ email: u ? u.email : v('au-email'), role: role.value }), ov);
+    role.addEventListener('change', () => sb._redraw());
+    kids.push(sb);
     kids.push(el('div', { class: 'mact' }, [
       el('button', { class: 'btn btn-ghost', text: '取消', onclick: closeModal }),
       el('button', { class: 'btn btn-primary', text: isNew ? '新增' : '儲存', onclick: async (e) => {
@@ -185,25 +197,39 @@
         e.target.disabled = true;
         try {
           A = await X().api('admin.saveUser', d);
-          if (u && JSON.stringify(ov) !== ov0) A = await X().api('admin.saveUserSec', { email: u.email, ov: ov });
+          if (JSON.stringify(ov) !== ov0) A = await X().api('admin.saveUserSec', { email: d.email.toLowerCase(), ov: ov });
           X().toast(isNew ? '已新增，對方用這個 Google 帳號登入就可以了' : '已儲存'); render();
         }
         catch (err) { X().toast(err.message); e.target.disabled = false; }
       } })
     ]));
     modal(isNew ? '新增帳號' : (u.name || u.email), kids);
+    // 新帳號：有些區塊是「指定帳號」，打完 Email 才知道看不看得到
+    const ei = document.getElementById('au-email'); if (isNew && ei) ei.addEventListener('input', () => sb._redraw());
   }
 
   /** 帳號表單裡的「可以看的區塊」：ov 是這個人的個別設定（會直接改這個物件，按儲存才送出） */
   const SENS_SEC = ['inventory', 'customer', 'si', 'stocklevel', 'receivables'];
-  function secBox(u, ov) {
+  /** 「跟著角色」時看不看得到：跟後端 allowedSectionsRaw_ 同一套規則（新帳號、或表單裡改了角色時用） */
+  function baseFor(email, role) {
+    const e = String(email || '').trim().toLowerCase();
+    return A.perms.filter((p) => {
+      if (!p.hasRow) return p.id === 'receiving' ? role === '管理者' || role === 'PM' : p.on;
+      if (!p.on) return false;
+      if (p.emails.length) return p.emails.indexOf(e) >= 0;
+      return !p.roles.length || p.roles.indexOf(role) >= 0;
+    }).map((p) => p.id);
+  }
+  /** 「可以看的區塊」：ov 是這個人的個別設定（會直接改這個物件，按儲存／核准才送出）；ctx() 回傳目前表單的 email、角色 */
+  function secBox(ctx, ov) {
     const el = X().el;
     const rows = el('div', { class: 'usec' });
     const OPTS = [['', '跟著角色'], ['on', '開給他'], ['off', '不給他']];
     const draw = () => {
       rows.textContent = '';
+      const c = ctx(), base = baseFor(c.email, c.role);
       A.perms.forEach((p) => {
-        const cur = ov[p.id] || '', can = cur ? cur === 'on' : (u.base || u.sections).indexOf(p.id) >= 0;
+        const cur = ov[p.id] || '', can = cur ? cur === 'on' : base.indexOf(p.id) >= 0;
         const seg = el('div', { class: 'usec-seg', role: 'group', 'aria-label': p.title }, OPTS.map(([k, t]) => el('button', { type: 'button', class: 'usec-b' + (cur === k ? ' on' : ''), 'aria-pressed': String(cur === k), text: t,
           onclick: () => { if (k) ov[p.id] = k; else delete ov[p.id]; draw(); } })));
         const sens = SENS_SEC.indexOf(p.id) >= 0;
@@ -215,10 +241,12 @@
     };
     draw();
     const reset = el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: '全部恢復跟著角色', onclick: () => { Object.keys(ov).forEach((k) => delete ov[k]); draw(); } });
-    return el('div', { class: 'field' }, [
+    const box = el('div', { class: 'field' }, [
       el('div', { class: 'usec-hd' }, [el('div', { class: 'label', text: '可以看的區塊' }), reset]),
       rows,
-      el('p', { class: 'muted small', text: '個別設定只影響這個人，不會改到其他帳號；「跟著角色」照「區塊權限」分頁的設定。按下面的「儲存」才會生效。' })]);
+      el('p', { class: 'muted small', text: '「跟著角色」照「區塊權限」分頁的設定，改上面的角色會跟著變；個別設定只影響這個人。' })]);
+    box._redraw = draw;
+    return box;
   }
 
   /* ---------- 網站外觀：左上角名稱、副標、Logo ---------- */

@@ -1067,3 +1067,4 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 .usec-r.ok{color:#2E7D32;font-weight:700}
 .usec-r.no{color:#888}
 @media (max-width:520px){.usec-row{grid-template-columns:1fr auto}.usec-seg{grid-column:1/2}.usec-r{grid-column:2/3;grid-row:1/3;align-self:center}}
+.usec-fold{margin:8px 0}.usec-fold>summary{cursor:pointer;color:#1C5FB8;font-size:14px;padding:4px 0}
