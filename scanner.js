@@ -317,7 +317,7 @@
       const aimRect = () => {
         const W = video.videoWidth, H = video.videoHeight, bw = box.clientWidth || 4, bh = box.clientHeight || 3;
         const s2 = Math.max(bw / W, bh / H), dw = bw / s2, dh = bh / s2, ox = (W - dw) / 2, oy = (H - dh) / 2;
-        const ax = 0.12, ay = 0.35, aw = 0.76, ah = 0.30, padY = 0.08, padX = 0.03;
+        const ax = 0.12, ay = 0.35, aw = 0.76, ah = 0.30, padY = 0.02, padX = 0.02;
         const x = (ox + dw * Math.max(0, ax - padX)) / W, y = (oy + dh * Math.max(0, ay - padY)) / H;
         return { x: x, y: y, w: Math.min(1 - x, dw * Math.min(1, aw + 2 * padX) / W), h: Math.min(1 - y, dh * (ah + 2 * padY) / H) };
       };
@@ -326,7 +326,7 @@
         if (closed) return;
         if (!paused && armed() && video.readyState >= 2 && video.videoWidth) {
           const t0 = performance.now();
-          try { const c = await decode(mode === 'btn' ? aimRect() : null); if (c) got(c); } catch (e) { /* 這一格沒掃到 */ }
+          try { const c = await decode(aimRect()); if (c) got(c); } catch (e) { /* 這一格沒掃到 */ }
           dn++; dms += performance.now() - t0;
           if (dn >= 3) { diag.textContent = video.videoWidth + '×' + video.videoHeight + '・每次 ' + Math.round(dms / dn) + 'ms・' + engine; dn = 0; dms = 0; }
         }
