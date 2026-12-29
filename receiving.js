@@ -441,6 +441,12 @@
       const lookBtn = el('button', { type: 'button', class: 'btn ' + (lookMode ? 'btn-primary rv-lookon' : 'btn-outline') + ' rv-lookbtn', 'aria-pressed': String(lookMode),
         text: lookMode ? '✕ 結束查箱' : '🔍 查箱（不入庫）', onclick: () => { lookMode = !lookMode; lookLast = null; redrawCartons(true); const ci = document.querySelector('.rv-cscan'); if (ci) ci.focus({ preventScroll: true }); } });
       wrap.appendChild(el('div', { class: 'rv-camrow' }, [camBtn, lookBtn]));
+      if (!lookMode) {
+        const b1 = el('button', { type: 'button', class: 'rv-seg-b' + (cfmMode ? '' : ' on'), 'aria-pressed': String(!cfmMode), text: '連續掃', onclick: () => { if (cfmMode) setCfm(false); } });
+        const b2 = el('button', { type: 'button', class: 'rv-seg-b' + (cfmMode ? ' on' : ''), 'aria-pressed': String(cfmMode), text: '逐箱確認', onclick: () => { if (!cfmMode) setCfm(true); } });
+        wrap.appendChild(el('div', { class: 'rv-segrow' }, [el('div', { class: 'rv-seg', role: 'group', 'aria-label': '掃描方式' }, [b1, b2]),
+          el('span', { class: 'small muted', text: cfmMode ? '掃了先看型號×數量，按確認才算到貨' : '掃到就算到貨，最快' })]));
+      }
       const inp = el('input', { type: 'search', class: 'sv-q sv-scan rv-scan rv-cscan' + (lookMode ? ' rv-lookin' : ''), placeholder: lookMode ? '查箱：掃箱號或棧板號，只顯示內容，不會入庫' : '掃描槍掃箱號或棧板號，或輸入後按 Enter', 'aria-label': '掃箱號', autocomplete: 'off', inputmode: 'numeric', enterkeyhint: 'go' });
       // 掃描槍：有送 Enter 或 Tab 就收；沒設定結尾鍵的槍，用「打字速度」判斷（槍一秒打幾十個字，人打不出來），停下 0.09 秒就自動收
       let t0 = 0, tl = 0, gt = 0;
@@ -472,6 +478,7 @@
     wrap.appendChild(el('details', { class: 'help' }, [el('summary', { text: '使用說明：掃箱號入庫' })].concat([
       '1. 對準外箱上「(00)」開頭的大條碼（箱號），嗶一聲就是那一箱到了；混裝箱會一次算進所有型號。',
       '2. 手機按「📷 用鏡頭掃箱號」，把條碼放進框裡，按下面大大的「掃描」：按一下讀一箱、按住不放就連續讀，放開就停。只讀框裡的條碼，棧板上旁邊的箱子入鏡也不會讀錯。想要對準就自動讀，可以切到上面的「自動連續」（會記住）。一箱接一箱掃，不用關鏡頭；有掃描槍就直接掃（槍有沒有設定掃完送 Enter 都可以，也不用先點輸入框）。同一箱一直對著不會重複算。掃錯（已經掃過、或不在這批明細）不會停下來：失敗聲＋紅字、這次不算，記在「掃入失敗」；按「完成入庫」時會列出來，真的要算的再補登記，不小心掃錯的直接完成就好。',
+      '想每箱看過再算：切到「逐箱確認」（會記在這台手機或電腦）。掃了會跳視窗列出型號×數量，按「✓ 確認到貨」才算；用掃描槍可以按 Enter 或同一箱再掃一次確認。有問題按「⚠ 有破損／短少」改實到；不要算就按「這箱不算」。視窗開著時掃到別箱不會算，會提醒先確認。',
       '3. 掃錯（同一箱掃第二次、或不在這批明細）：「嘟—」一聲、紅字，這次不算，直接掃下一箱就好（不會停下來）。這些會記在紅色的「掃入失敗」，按「完成入庫」時會列出來：真的要算的再補登記，不小心掃錯的不用管。',
       '4. 掃到棧板號（1004… 開頭）會問要不要整板確認：整板沒拆、確定都在才按。',
       '5. 只想知道某一箱裝什麼（拆箱、找貨）：按「🔍 查箱（不入庫）」再掃，只顯示內容，不會算到貨；查完按「✕ 結束查箱」。下面的「型號彙總」點一個型號，可以看它在哪幾箱、哪幾箱到了。',
@@ -574,7 +581,9 @@
     const tot = document.getElementById('rv-tot'); if (tot) { B.got = B.lines.reduce((t, l) => t + l.got, 0); tot.textContent = B.got + ' / ' + B.qty; }
   }
   function showMsg(msg, r) {
-    if (!msg || !r) return;
+    if (!r) return;
+    if (r.cfm) { cfmDialog(r); return; }
+    if (!msg) return;
     const el = X().el;
     // 一般結果只寫在下面固定高度的「最近結果」，這裡不顯示（不然字數不同、行數變來變去，畫面會跳）
     if (!r.add && !(r.pause && r.confirm)) { msg.className = 'rv-msg'; msg.textContent = ''; return; }
@@ -688,6 +697,7 @@
     if (!String(v || '').trim()) return;
     if (lookMode) { onLook(v); return; }
     // 有提醒還沒處理：掃描槍也停下來，不收下一個
+    if (cPause && cfmCur && !document.getElementById('rv-modal')) { cPause = false; cfmCur = null; }
     if (cPause) { S().beep(false); X().toast('請先處理上面的提醒（按「不要，繼續掃」或「確定」）'); return; }
     gq.push(v); gunRun();
   }
@@ -817,6 +827,14 @@
     const c = B.cartons.find((x) => x.carton === code);
     if (c) {
       if (c.st) return dupNow(code, c);
+      if (cfmMode) return cfmAsk(code, c);
+      return acceptCarton(code, c);
+    }
+    return notCarton(code);
+  }
+  /** 算這箱到貨：先記在這台、排隊上傳 */
+  function acceptCarton(code, c) {
+    {
       c.st = '已到'; c.at = '剛剛'; c.items.forEach((x) => { x.got = x.qty; });
       B.lines.forEach((l) => { c.items.forEach((x) => { if (key(x.model) === key(l.model)) l.got += x.qty; }); });
       cq.push({ code: code }); cSend();
@@ -826,6 +844,8 @@
       updInPlace();
       return r;
     }
+  }
+  function notCarton(code) {
     const pal = B.cartons.filter((x) => x.pallet === code);
     if (pal.length) {
       const pend = pal.filter((x) => !x.st);
@@ -838,6 +858,112 @@
     const r = logC(false, '✗ 不在這批明細，沒算：' + code + '（可能是別批的貨，先放旁邊）');
     addFail(code, 'extra');
     return r;
+  }
+  /* ---------- 逐箱確認：掃了先跳視窗看型號×數量，按「確認到貨」才算（模式記在這台裝置） ---------- */
+  let cfmMode = false, cfmCur = null;
+  try { cfmMode = localStorage.getItem('gd_recv_cfm') === '1'; } catch (e) { /* 預設連續掃 */ }
+  function setCfm(on) { cfmMode = on; try { localStorage.setItem('gd_recv_cfm', on ? '1' : '0'); } catch (e) { /* 記不了就只這次 */ } redrawCartons(true); const ci = document.querySelector('.rv-cscan'); if (ci) ci.focus({ preventScroll: true }); }
+  /** 視窗內容：型號×數量（大字）＋「破損／短少」（點了才展開，可改實到） */
+  function cfmBody(code, c) {
+    const el = X().el, st0 = cStats();
+    const tot = c.items.reduce((t, x) => t + x.qty, 0);
+    const grid = el('div', { class: 'rv-cfm-it' });
+    const ins = c.items.map((x) => {
+      const q = el('input', { type: 'number', min: '0', step: '1', value: String(x.qty), class: 'rv-cfm-q', 'aria-label': x.model + ' 實到數量', hidden: true });
+      grid.appendChild(el('span', { class: 'rv-cfm-m', text: x.model }));
+      grid.appendChild(el('span', { class: 'rv-cfm-n' }, [el('b', { text: '× ' + x.qty }), q]));
+      return q;
+    });
+    let bad = '';
+    const segs = ['破損', '短少'].map((t) => el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: t, 'aria-pressed': 'false' }));
+    const badBox = el('div', { class: 'rv-cfm-bad', hidden: true }, [el('span', { class: 'small', text: '這箱有問題：' })].concat(segs).concat([el('span', { class: 'small muted', text: '可以改上面的實到數量' })]));
+    segs.forEach((b, i) => b.addEventListener('click', () => { bad = bad === b.textContent ? '' : b.textContent; segs.forEach((x) => { x.setAttribute('aria-pressed', String(x.textContent === bad)); x.classList.toggle('btn-primary', x.textContent === bad); x.classList.toggle('btn-outline', x.textContent !== bad); }); }));
+    const badBtn = el('button', { type: 'button', class: 'btn btn-ghost btn-sm rv-cfm-badbtn', text: '⚠ 有破損／短少' });
+    badBtn.addEventListener('click', () => { badBox.hidden = false; badBtn.hidden = true; ins.forEach((q) => { q.hidden = false; }); grid.classList.add('edit'); });
+    const box = el('div', { class: 'rv-cfm' }, [
+      el('div', { class: 'small muted', text: (c.pallet ? '棧板 …' + c.pallet.slice(-6) + '・' : '') + '確認後是第 ' + (st0.got + 1) + ' / ' + st0.all + ' 箱' }),
+      el('div', { class: 'rv-cfm-h', text: '箱號 …' + code.slice(-6) }),
+      grid,
+      el('div', { class: 'small muted', text: '共 ' + tot + ' 支・看完按「確認到貨」才算' }),
+      badBtn, badBox]);
+    box._get = () => {
+      const ch = ins.some((q, i) => String(Math.max(0, Math.round(Number(q.value) || 0))) !== String(c.items[i].qty));
+      if (!bad && !ch) return null;
+      return { st: bad || '短少', items: c.items.map((x, i) => ({ model: x.model, got: Math.max(0, Math.round(Number(ins[i].value) || 0)) })) };
+    };
+    return box;
+  }
+  function cfmAsk(code, c) {
+    S().beep(true, { text: '請確認這箱', cls: 'look' });
+    const body = cfmBody(code, c);
+    return { ok: true, ask: true, pause: true, text: '箱號 …' + code.slice(-6) + '：看完內容按「確認到貨」', formEl: body, cancelLabel: '這箱不算',
+      confirm: { label: '✓ 確認到貨', fn: () => cfmAccept(code, c, body) }, cfm: { code: code, c: c, body: body } };
+  }
+  /** 按了確認：沒問題→跟連續掃一樣算到貨；有破損／短少→直接寫雲端 */
+  async function cfmAccept(code, c, body) {
+    if (c.st) return { ok: false, text: '這箱剛剛已經算過了' };
+    const m = body && body._get();
+    if (!m) return acceptCarton(code, c);
+    await X().api('recv.cartonMark', { id: B.id, carton: code, st: m.st, note: '', items: m.items }, { silent: true });
+    try { B = await X().api('recv.get', { id: B.id }, { silent: true }); } catch (e) { /* 下次再讀 */ }
+    S().beep(true);
+    const r = logC(true, '✓ …' + code.slice(-6) + ' 標記「' + m.st + '」：' + m.items.map((x) => x.model + ' 實到 ' + x.got).join('、'), code);
+    redrawCartons(true);
+    return r;
+  }
+  /** 掃描槍／電腦：確認視窗（點背景不會關，一定要選一個） */
+  function cfmDialog(r) {
+    const el = X().el;
+    closeModal();
+    cPause = true; cfmCur = r;
+    const warn = el('p', { class: 'warn small', role: 'alert' });
+    const yes = el('button', { class: 'btn btn-primary big rv-cfm-yes', text: '✓ 確認到貨（Enter）' });
+    const no = el('button', { class: 'btn btn-outline', text: '這箱不算' });
+    let buf = '', t0 = 0, tl = 0, kt = 0, busy = false;
+    const finish = () => {
+      document.removeEventListener('keydown', onKey, true); clearTimeout(kt);
+      cPause = false; cfmCur = null; closeModal();
+      const ci = document.querySelector('.rv-cscan'); if (ci) ci.focus({ preventScroll: true });
+    };
+    const ok = async () => {
+      if (busy) return; busy = true; yes.disabled = true;
+      try { const x = await r.confirm.fn(); finish(); if (x && x.ok === false) X().toast(x.text); }
+      catch (e) { busy = false; yes.disabled = false; warn.textContent = e.message; }
+    };
+    const gotCode = (v) => {
+      const code = cCode(v);
+      if (code && code === r.cfm.code) { ok(); return; }   // 同一箱再掃一次＝確認
+      S().beep(false);
+      warn.textContent = '上一箱還沒確認：請先按「確認到貨」或「這箱不算」，再掃下一箱（剛剛掃的 …' + String(code || v).slice(-6) + ' 沒算）';
+    };
+    // 分辨「掃描槍打進來的」和「人按的 Enter」：槍一個字不到 35 毫秒
+    const onKey = (e) => {
+      if (!document.getElementById('rv-modal')) { finish(); return; }
+      const now = Date.now();
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        const scanned = buf.length >= 8 && now - tl < 120 && (tl - t0) / Math.max(1, buf.length - 1) < 35;
+        if (e.key === 'Tab' && !scanned) return;
+        e.preventDefault(); e.stopPropagation(); clearTimeout(kt);
+        const v = buf; buf = '';
+        if (scanned) gotCode(v); else if (e.key === 'Enter' && document.activeElement !== no) ok();
+        return;
+      }
+      if (e.key.length !== 1) return;
+      if (!buf || now - tl > 60) { buf = ''; t0 = now; }
+      buf += e.key; tl = now;
+      if (buf.length >= 2 && (now - t0) / (buf.length - 1) < 35) {
+        e.preventDefault();   // 槍打的字不要打進數量格
+        clearTimeout(kt); kt = setTimeout(() => { if (buf.length >= 8) { const v = buf; buf = ''; gotCode(v); } }, 90);
+      }
+    };
+    yes.addEventListener('click', ok);
+    no.addEventListener('click', () => { logC(false, '…' + r.cfm.code.slice(-6) + ' 沒確認，這箱維持未到'); finish(); updInPlace(); });
+    const m = el('div', { id: 'rv-modal', class: 'drawer-bg' }, [
+      el('div', { class: 'modal sv-modal rv-cfm-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '確認到貨' }, [r.formEl, warn, yes, el('div', { class: 'mact' }, [no])])]);
+    X().applyBt(m, btFor(B ? B.brand : 'Shure')); m.classList.add('bt');
+    document.body.appendChild(m);
+    document.addEventListener('keydown', onKey, true);
+    yes.focus({ preventScroll: true });
   }
   function logC(ok, text, carton) { const r = { ok: ok, text: text, carton: carton || '' }; cLast.unshift(r); cLast = cLast.slice(0, 20); if (!ok) updInPlace(); return r; }
   /** 明細外箱子：型號（可以從這張到貨單的型號挑，也可以自己打）＋數量；都可以留空 */

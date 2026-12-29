@@ -50,7 +50,7 @@
     } catch (e) { /* 換合成聲音 */ }
     if (!played) synth(ok);
     if (navigator.vibrate) navigator.vibrate(ok ? 60 : [120, 80, 120, 80, 200]);
-    if (flashFn) flashFn(ok); else pageFlash(ok, label);
+    if (flashFn) flashFn(ok, label); else pageFlash(ok, label);
   }
   /** 沒開鏡頭（用掃描槍）時：畫面上方閃一條綠色／紅色 */
   function pageFlash(ok, label) {
@@ -239,7 +239,7 @@
     setMode(mode);
     // 掃到時鏡頭畫面閃一下：綠色 ✓＝入庫了、紅色 ✗＝重複或錯誤
     let ft = 0;
-    flashFn = (ok) => { flash.textContent = ok ? '✓' : '✗'; flash.className = 'sv-flash on ' + (ok ? 'ok' : 'bad'); box.classList.remove('hit-ok', 'hit-bad'); void box.offsetWidth; box.classList.add(ok ? 'hit-ok' : 'hit-bad');
+    flashFn = (ok, label) => { const lk = label && label.cls === 'look'; flash.textContent = lk ? (ok ? '?' : '✗') : ok ? '✓' : '✗'; flash.className = 'sv-flash on ' + (ok ? 'ok' : 'bad') + (lk ? ' look' : ''); box.classList.remove('hit-ok', 'hit-bad'); void box.offsetWidth; box.classList.add(ok ? 'hit-ok' : 'hit-bad');
       clearTimeout(ft); ft = setTimeout(() => { flash.className = 'sv-flash'; box.classList.remove('hit-ok', 'hit-bad'); }, ok ? 700 : 1400); };
     camStop = done;
     const got = async (raw) => {
@@ -266,10 +266,10 @@
       // pause：重複或明細外的箱子 → 暫停掃描，等使用者按「不要」或「確定」（鏡頭不關）
       if (r.pause && r.confirm) {
         paused = true;
-        msg.className = 'small sv-cammsg bad sv-camwarn';
+        msg.className = 'small sv-cammsg ' + (r.ask ? 'sv-camask' : 'bad sv-camwarn');   // ask＝逐箱確認（不是錯誤）
         const resume = (t) => { paused = false; lastCode = code; lastAt = Date.now(); act.textContent = ''; msg.className = 'small sv-cammsg'; msg.textContent = t || '繼續掃下一箱…'; };
         if (r.formEl) act.appendChild(r.formEl);
-        const yes = el('button', { class: 'btn btn-primary big sv-camyes', text: r.confirm.label });
+        const yes = el('button', { class: 'btn btn-primary big sv-camyes' + (r.ask ? ' ask' : ''), text: r.confirm.label });
         yes.addEventListener('click', async () => { yes.disabled = true; try { const t = await r.confirm.fn(); resume(t && t.text ? t.text : ''); if (t && t.text) msg.className = 'small sv-cammsg ' + (t.ok === false ? 'bad' : 'ok'); } catch (e) { yes.disabled = false; msg.textContent = e.message; } });
         act.appendChild(el('div', { class: 'sv-camchoice' }, [el('button', { class: 'btn btn-outline big', text: r.cancelLabel || '不要，繼續掃', onclick: () => resume() }), yes]));
         // 背景核對完發現不用問了（例如別台已改回未到、這次直接算到貨）：提醒自動收掉

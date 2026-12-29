@@ -1035,3 +1035,21 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 .rv-ms-go{color:#1C5FB8;font-size:12px}
 .rv-ms-chip:disabled{cursor:default;opacity:.7}
 .rv-failx{color:#B3261E!important;border-color:#B3261E!important;background:#fff}
+.rv-segrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 2px}
+.rv-seg{display:inline-flex;border:1px solid #999}
+.rv-seg-b{border:0;background:#fff;color:#333;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
+.rv-seg-b.on{background:#111;color:var(--bt-accent,#B2FF33);font-weight:700}
+.rv-cfm{display:grid;gap:8px}
+.rv-cfm-h{font-size:22px;font-weight:800}
+.rv-cfm-it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;font-size:18px;border-top:1px solid #ddd;border-bottom:1px solid #ddd;padding:10px 0;align-items:center}
+.rv-cfm-m{overflow-wrap:anywhere}
+.rv-cfm-n{display:flex;gap:8px;align-items:center;justify-content:flex-end}
+.rv-cfm-q{width:72px}
+.rv-cfm-bad{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.rv-cfm-badbtn{justify-self:start;color:#B3261E}
+.rv-cfm-yes{width:100%;min-height:54px;font-size:18px;margin-top:6px}
+.sv-camask{background:#EEF4FC;color:#0C3E80;padding:6px 8px}
+.sv-camchoice .sv-camyes{min-height:54px}
+.sv-camyes.ask{background:#2E7D32!important;border-color:#2E7D32!important}
+.sv-flash.ok.look{background:rgba(28,95,184,.45)}
+.rv-cfm-yes{background:#2E7D32!important;border-color:#2E7D32!important;color:#fff!important}
