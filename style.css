@@ -1148,3 +1148,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 .eol-delwarn{background:#FDECEA;color:#8C1D18;padding:10px 12px;margin:8px 0 12px;display:grid;gap:4px}
 @media (max-width:640px){.eol-acts{width:100%;margin-left:0}.eol-acts .btn{flex:1}.eol-bar{grid-template-columns:110px minmax(0,1fr) 34px}}
 .eol-movehint{background:#EEF4FC;padding:8px 10px}
+.eol-stknote{margin:-6px 0 12px}
+.eol-tw{font-size:12px;padding:1px 7px;background:#FFF4CE;color:#6B5000;border:1px dashed #C9A227;margin-left:4px}
+.eol-match{color:#0C3E80}
+.disc-row .sub{display:block}

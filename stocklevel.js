@@ -85,7 +85,11 @@
 
     if (R.disc.length) {
       body.appendChild(el('div', { class: 'label', text: '停產但還有庫存（' + R.disc.length + '）' }));
-      body.appendChild(el('div', { class: 'rows' }, R.disc.map((d) => el('div', { class: 'row' }, [el('span', { text: d.model }), el('span', { class: 'row-r', text: '庫存 ' + d.stock })]))));
+      body.appendChild(el('p', { class: 'muted small', text: '全部停產型號都比對（不只今年有賣的），跟停產清單頁同一套；黃色＝台灣版對應，請確認。' }));
+      body.appendChild(el('div', { class: 'rows' }, R.disc.map((d) => el('div', { class: 'row' }, [
+        el('span', {}, [d.model, d.tw ? el('span', { class: 'eol-tw', text: '台灣版對應' }) : null,
+          d.match && d.match.length && (d.tw || d.match[0].replace(/[\s\-_]/g, '').toUpperCase() !== d.model.replace(/[\s\-_]/g, '').toUpperCase()) ? el('span', { class: 'muted small', text: '　對到 ' + d.match.join('、') }) : null]),
+        el('span', { class: 'row-r', text: '庫存 ' + d.stock })]))));
     }
   }
 

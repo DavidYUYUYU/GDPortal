@@ -5,7 +5,7 @@
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.17.2';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.17.3';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -677,12 +677,16 @@
     if (!R.length) {
       body.appendChild(el('div', { class: 'eol-empty' }, [el('b', { text: brand + ' 目前沒有停產資料' }), el('p', { class: 'muted small', text: isAdm ? '按上面藍色的「上傳原廠 Excel」匯入原廠給的停產清單。' : '請管理員上傳原廠的停產清單。' })]));
     }
-    // 庫存（有庫存查詢權限才有）
-    let stk = null;
+    // 庫存（有庫存查詢權限才有）：後端用跟庫存水位一樣的規則算（只算計入的倉、型號寫法寬鬆比對、台灣版對應）
+    let stk = null, stkInfo = null;
     const canStock = !!D.stock;
-    const buildStk = () => { if (!D.stock || !D.stock.rows) return; stk = {}; D.stock.rows.forEach((r) => { [r.spec, r.code].forEach((k) => { const kk = mk_(k); if (kk) stk[kk] = (stk[kk] || 0) + (Number(r.qty) || 0); }); }); };
-    buildStk();
-    const qtyOf = (x) => (stk ? stk[mk_(x.model)] || 0 : null);
+    const skey = (v) => String(v || '').replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ').trim().toUpperCase().replace(/[\s\-_]+/g, '');
+    const loadStk = () => api('eol.stock', null, { silent: true }).then((r) => {
+      stk = {}; stkInfo = r;
+      (r.rows || []).forEach((x) => { stk[skey(x.model)] = x; });
+    });
+    const hit = (x) => (stk ? stk[skey(x.model)] || null : null);
+    const qtyOf = (x) => (stk ? (hit(x) ? hit(x).qty : 0) : null);
     const F = { st: '', line: '', inv: false };
     const tiles = el('div', { class: 'eol-kpis' });
     const bars = el('div', { class: 'eol-bars' });
@@ -737,14 +741,17 @@
       const L = filtered();
       listBox.appendChild(el('p', { class: 'small muted', text: '符合 ' + L.length + ' 個' + (F.line || F.st || F.inv || q.value.trim() ? '（已篩選）' : '') }));
       L.slice(0, 300).forEach((x) => {
-        const s0 = eolState(x), qn = qtyOf(x);
+        const s0 = eolState(x), qn = qtyOf(x), h = qn > 0 ? hit(x) : null;
         const rep = x.replace && !noRepl(x.replace) ? el('span', {}, ['替代：'].concat(replParts(x.replace).map((p) => (typeof p === 'string' ? p : el('button', { type: 'button', class: 'eol-rep', text: p.model, title: '查 ' + p.model,
           onclick: () => { location.hash = ''; setTimeout(() => { $('q').value = p.model; search(p.model); window.scrollTo(0, 0); }, 50); } }))))) : el('span', { class: 'muted', text: '無直接替代' + (x.replace ? '（原廠註：' + x.replace.replace(/^\(|\)$/g, '') + '）' : '') });
         listBox.appendChild(el('div', { class: 'eol-row' }, [
           el('div', { class: 'eol-r1' }, [el('b', { text: x.model }), el('span', { class: 'eol-st ' + s0.k, text: s0.t }), qn > 0 ? el('span', { class: 'eol-inv', text: '庫存 ' + qn }) : null,
             el('span', { class: 'muted small eol-line', text: x.line })]),
           el('div', { class: 'small eol-r2' }, [rep, x.desc ? el('span', { class: 'muted', text: '・' + x.desc }) : null]),
-          x.note ? el('div', { class: 'small muted', text: x.note }) : null]));
+          x.note ? el('div', { class: 'small muted', text: x.note }) : null,
+          h ? el('div', { class: 'small eol-match' }, [h.tw ? el('span', { class: 'eol-tw', text: '台灣版對應，請確認' }) : null,
+            '對到庫存表：' + h.match.filter((m) => m.qty > 0).map((m) => (m.spec || m.code) + ' ×' + m.qty).join('、') +
+            (Object.keys(h.whs).length ? '（' + Object.keys(h.whs).map((w) => w + ' ' + h.whs[w]).join('、') + '）' : '')]) : null]));
       });
       if (L.length > 300) listBox.appendChild(el('p', { class: 'muted small', text: '只顯示前 300 個，請用搜尋或篩選縮小範圍；匯出 Excel 會包含全部符合的' }));
     };
@@ -755,10 +762,11 @@
       try {
         await window.GDScan.loadScript('lib/xlsx.full.min.js');
         const L = R.length ? filtered() : [];
-        const head2 = ['品牌', '產品線', '型號', '說明', '停產日期', '狀態', '取代型號', '備註'].concat(stk ? ['庫存'] : []);
-        const rows = L.map((x) => [x.brand, x.line, x.model, x.desc, x.date, eolState(x).t.replace(/ .*$/, ''), x.replace, x.note].concat(stk ? [qtyOf(x)] : []));
+        const head2 = ['品牌', '產品線', '型號', '說明', '停產日期', '狀態', '取代型號', '備註'].concat(stk ? ['庫存', '對到庫存表', '台灣版對應'] : []);
+        const rows = L.map((x) => { const h = qtyOf(x) > 0 ? hit(x) : null; return [x.brand, x.line, x.model, x.desc, x.date, eolState(x).t.replace(/ .*$/, ''), x.replace, x.note]
+          .concat(stk ? [qtyOf(x), h ? h.match.filter((m) => m.qty > 0).map((m) => (m.spec || m.code) + '×' + m.qty).join('、') : '', h && h.tw ? '是（請確認）' : ''] : []); });
         const ws = window.XLSX.utils.aoa_to_sheet([head2].concat(rows));
-        ws['!cols'] = [10, 26, 18, 36, 12, 12, 30, 40, 8].slice(0, head2.length).map((w) => ({ wch: w }));
+        ws['!cols'] = [10, 26, 18, 36, 12, 12, 30, 40, 8, 30, 12].slice(0, head2.length).map((w) => ({ wch: w }));
         const wb = window.XLSX.utils.book_new(); window.XLSX.utils.book_append_sheet(wb, ws, '停產清單');
         window.XLSX.writeFile(wb, brand + ' 停產清單 ' + today_() + '.xlsx');
       } catch (e) { toast('匯出失敗：' + e.message); }
@@ -770,8 +778,13 @@
       head.appendChild(file);
     }
     if (btnDel) btnDel.addEventListener('click', () => eolClearDlg(brand, R.length, () => { EOL = null; eolPage(box); }));
+    const stkNote = el('p', { class: 'small muted eol-stknote' });
+    if (R.length && canStock) tiles.after(stkNote);
     if (R.length) draw();
-    if (canStock && !stk) ensureStock(true).then(() => { buildStk(); if (!$('view-eol').hidden && R.length) draw(); }).catch(() => {});
+    if (canStock && R.length) loadStk().then(() => {
+      stkNote.textContent = stkInfo.error ? '庫存：' + stkInfo.error : '庫存表 ' + (stkInfo.stamp || '') + '・只算計入的倉' + (stkInfo.excluded && stkInfo.excluded.length ? '（' + stkInfo.excluded.join('、') + ' 不算）' : '') + '，跟庫存水位同一套';
+      if (!$('view-eol').hidden) draw();
+    }).catch((e) => { stkNote.textContent = '庫存讀取失敗：' + e.message; });
   }
 
   /** 讀原廠停產 Excel：每個工作表各自找表頭、合併儲存格往下沿用、同型號只留一筆（跟後端同一套欄名規則） */
