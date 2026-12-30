@@ -5,7 +5,7 @@
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.18.0';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.18.1';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -664,7 +664,7 @@
       ])
     ]));
 
-    // 停產資訊（v1.18.0 起是獨立的「停產清單」權限；有核心功能時放在這裡）
+    // 停產資訊（v1.18.1 起是獨立的「停產清單」權限；有核心功能時放在這裡）
     if (hasSec('eol')) grid.appendChild(eolCard());
     return grid;
   }
@@ -769,7 +769,7 @@
         const on = k === 'inv' ? F.inv : F.st === k;
         tiles.appendChild(el('button', { type: 'button', class: 'eol-kpi ' + k + (on ? ' on' : ''), 'aria-pressed': String(on),
           onclick: () => { if (k === 'inv') F.inv = !F.inv; else { F.st = F.st === k ? '' : k; selS.value = F.st; } draw(); } },
-          [el('span', { class: 'eol-kpi-t', text: t }), el('b', { text: k === 'inv' && !stk ? '…' : String(n[k]) }), el('span', { class: 'eol-kpi-s', text: sub })]));
+          [el('span', { class: 'eol-kpi-t', text: t }), el('span', { class: 'eol-kpi-n' }, [el('b', { text: k === 'inv' && !stk ? '…' : String(n[k]) }), el('small', { text: '品項' })]), el('span', { class: 'eol-kpi-s', text: sub })]));
       });
       // 各產品線長條（依狀態分色）
       bars.textContent = '';
@@ -827,12 +827,54 @@
     }
     if (btnDel) btnDel.addEventListener('click', () => eolClearDlg(brand, R.length, () => { EOL = null; eolPage(box); }));
     const stkNote = el('p', { class: 'small muted eol-stknote' });
-    if (R.length && canStock) tiles.after(stkNote);
+    const whWrap = el('div', { class: 'eol-wh' });
+    if (R.length && canStock) { tiles.after(stkNote); stkNote.after(whWrap); }
     if (R.length) draw();
+    const showStk = () => {
+      stkNote.textContent = stkInfo.error ? '庫存：' + stkInfo.error : '庫存表 ' + (stkInfo.stamp || '') + '・只算計入的倉' + (stkInfo.excluded && stkInfo.excluded.length ? '（' + stkInfo.excluded.join('、') + ' 不算）' : '') + (stkInfo.whCustom ? '，停產頁自己選的倉' : '，跟庫存水位一樣');
+      whWrap.textContent = '';
+      if (!stkInfo.error) whWrap.appendChild(eolWhPanel(stkInfo, async (list, reset) => {
+        await api('eol.whSave', { list: list, reset: reset });
+        toast('已儲存，重新計算中…');
+        await loadStk(); showStk(); if (!$('view-eol').hidden) draw();
+      }));
+    };
     if (canStock && R.length) loadStk().then(() => {
-      stkNote.textContent = stkInfo.error ? '庫存：' + stkInfo.error : '庫存表 ' + (stkInfo.stamp || '') + '・只算計入的倉' + (stkInfo.excluded && stkInfo.excluded.length ? '（' + stkInfo.excluded.join('、') + ' 不算）' : '') + '，跟庫存水位同一套';
+      showStk();
       if (!$('view-eol').hidden) draw();
     }).catch((e) => { stkNote.textContent = '庫存讀取失敗：' + e.message; });
+  }
+
+  /** 停產頁計入的倉庫：可以跟庫存水位一樣，或自己選（只影響停產頁） */
+  function eolWhPanel(info, save) {
+    const W = info.warehouses || [];
+    if (!W.length) return el('p', { class: 'muted small', text: '庫存表沒有倉庫欄，全部數量都算。' });
+    const on = W.filter((w) => w.on);
+    const d = el('details', { class: 'help eol-whp' }, [el('summary', { text: '停產頁計入的倉庫：' + (info.whCustom ? '自己選' : '跟庫存水位一樣') + '（' + (on.map((w) => w.name).join('、') || '沒有') + '）' })]);
+    const name = 'eolwh' + Math.random().toString(36).slice(2, 7);
+    const rf = el('input', { type: 'radio', name: name, 'aria-label': '跟庫存水位一樣' }), rc = el('input', { type: 'radio', name: name, 'aria-label': '自己選' });
+    rf.checked = !info.whCustom; rc.checked = !!info.whCustom;
+    const cks = W.map((w) => { const c = el('input', { type: 'checkbox', 'aria-label': '計入 ' + w.name }); c.checked = w.on; return [w, c]; });
+    const sync = () => cks.forEach((x) => { x[1].disabled = !info.canWh || rf.checked; });
+    d.appendChild(el('div', { class: 'eol-whm' }, [el('label', { class: 'ck' }, [rf, '跟庫存水位一樣']), el('label', { class: 'ck' }, [rc, '自己選（只影響停產頁）'])]));
+    d.appendChild(el('div', { class: 'whgrid' }, cks.map((x) => el('label', { class: 'ck' }, [x[1], x[0].name + '（' + x[0].qty + '）']))));
+    if (info.canWh) {
+      rf.addEventListener('change', sync); rc.addEventListener('change', sync);
+      const msg = el('span', { class: 'small', 'aria-live': 'polite' });
+      const btn = el('button', { type: 'button', class: 'btn btn-primary', text: '儲存並重新計算', onclick: async () => {
+        const list = cks.filter((x) => x[1].checked).map((x) => x[0].name);
+        if (rc.checked && !list.length) { msg.textContent = '至少要勾一個倉庫'; return; }
+        btn.disabled = true; msg.textContent = '';
+        try { await save(list, rf.checked); } catch (e) { msg.textContent = e.message; btn.disabled = false; }
+      } });
+      d.appendChild(el('div', { class: 'admin-act' }, [btn, msg]));
+      d.appendChild(el('p', { class: 'muted small', text: '庫存水位、查價頁還是照原本的倉庫設定。' }));
+    } else {
+      rf.disabled = rc.disabled = true;
+      d.appendChild(el('p', { class: 'muted small', text: '要改請找管理者。' }));
+    }
+    sync();
+    return d;
   }
 
   /** 讀原廠停產 Excel：每個工作表各自找表頭、合併儲存格往下沿用、同型號只留一筆（跟後端同一套欄名規則） */

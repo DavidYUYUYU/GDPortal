@@ -1115,6 +1115,10 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 .eol-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
 .eol-kpi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border:0;border-left:6px solid;cursor:pointer;font:inherit;text-align:left}
 .eol-kpi b{font-size:30px;line-height:1.1}
+.eol-kpi-n{display:flex;align-items:baseline;gap:4px}
+.eol-kpi-n small{font-size:13px;font-weight:600}
+.eol-wh{margin:-4px 0 14px}
+.eol-whm{display:flex;flex-wrap:wrap;gap:16px;margin:8px 0}
 .eol-kpi-t{font-size:14px;font-weight:700}
 .eol-kpi-s{font-size:12px;opacity:.85}
 .eol-kpi.done{background:#FDECEA;border-color:#B3261E;color:#8C1D18}
