@@ -5,7 +5,7 @@
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.17.3';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.18.0';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -238,7 +238,43 @@
     return pr;
   }
 
+  /* ---------- 用別人的身分預覽（管理員；唯讀，30 分鐘）---------- */
+  const VA_KEY = 'gd_viewas';
+  const VIEW_AS_OK = /^(bootstrap|customerSearch|docs\.(list|get|file)|eol\.(list|stock)|join\.list|notify\.list|orders\.(init|list|models|eol)|price\.(list|why)|recv\.(list|get|find)|samples\.(list|history)|stock\.(get|level))$/;   // 跟後端一樣
+  const VA_QUIET = /^(savePrefs|store\.(get|set)|notify\.read|docs\.progress)$/;   // 背景自動做的：預覽時直接略過，不跳錯誤
+  function viewAs() {
+    try { const v = JSON.parse(sessionStorage.getItem(VA_KEY) || 'null'); if (v && v.email && v.until > Date.now()) return v; if (v) sessionStorage.removeItem(VA_KEY); } catch (e) { /* 沒有 */ }
+    return null;
+  }
+  function startViewAs(u) {
+    sessionStorage.setItem(VA_KEY, JSON.stringify({ email: u.email, name: u.name || u.email, role: u.role || '', until: Date.now() + 30 * 60e3 }));
+    try { localStorage.removeItem(SNAP_KEY); } catch (e) { /* 沒有 */ }
+    location.hash = ''; location.reload();
+  }
+  function endViewAs() {
+    sessionStorage.removeItem(VA_KEY);
+    try { localStorage.removeItem(SNAP_KEY); } catch (e) { /* 沒有 */ }
+    location.hash = '#admin'; location.reload();
+  }
+  function viewAsBar() {
+    const v = viewAs();
+    let bar = $('va-bar');
+    if (!v) { if (bar) bar.remove(); document.body.classList.remove('va-on'); return; }
+    if (!bar) {
+      bar = el('div', { id: 'va-bar', class: 'va-bar', role: 'status' }, [el('span', { class: 'va-t' }), el('button', { class: 'va-end', text: '結束預覽', onclick: endViewAs })]);
+      document.body.prepend(bar); document.body.classList.add('va-on');
+    }
+    const left = Math.max(0, Math.ceil((v.until - Date.now()) / 60e3));
+    bar.firstChild.textContent = '👁 預覽中：' + v.name + (v.role ? '（' + v.role + '）' : '') + '・唯讀・剩 ' + left + ' 分鐘';
+  }
+  setInterval(() => { if (sessionStorage.getItem(VA_KEY) && !viewAs()) { toast('預覽時間到了'); endViewAs(); } else viewAsBar(); }, 30e3);
+
   async function api(action, data, opts) {
+    const va = viewAs();
+    if (va && !VIEW_AS_OK.test(action)) {
+      if (VA_QUIET.test(action)) return null;
+      throw new Error('預覽模式是唯讀，不能做這個動作（按上方「結束預覽」回到自己的帳號）');
+    }
     if (!token || tokenExp(token) < Date.now() + 30000) {
       if (token && holding()) { needRelogin(); const er = new Error('登入過期，請按上方的 Google 按鈕重新登入'); er.relogin = true; throw er; }
       logout('登入已過期，請重新登入'); throw new Error('expired');
@@ -255,12 +291,13 @@
     const res = await fetch(CFG.API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ token: token, action: action, data: data || null }),
+      body: JSON.stringify(Object.assign({ token: token, action: action, data: data || null }, viewAs() ? { viewAs: viewAs().email } : {})),
       credentials: 'omit',
       referrerPolicy: 'no-referrer'
     });
     const json = await res.json();
     if (!json.ok) {
+      if (json.viewAsEnd) { toast(json.error); endViewAs(); throw new Error(json.error); }
       if (json.join) { showJoin(json.join, json.error); throw new Error('join'); }
       if (json.relogin) {
         if (token && holding() && tokenExp(token) < Date.now() + 120000) { needRelogin(); const er = new Error('登入過期，請按上方的 Google 按鈕重新登入'); er.relogin = true; throw er; }
@@ -278,6 +315,7 @@
     try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).email || ''; } catch (e) { return ''; }
   }
   function saveSnap(d) {
+    if (viewAs()) return;   // 預覽別人時不存快照（不然結束後會先看到別人的首頁）
     try {
       const copy = Object.assign({}, d, { stock: d.stock ? { lazy: true } : null, timing: null, roundTrip: null, canCustomer: false });
       localStorage.setItem(SNAP_KEY, JSON.stringify({ email: tokenEmail(token), at: Date.now(), d: copy }));
@@ -492,6 +530,10 @@
       if (prefs.hidden[s.id]) return;
       let body;
       if (s.id === 'core') body = coreBody();
+      else if (s.id === 'eol') {
+        if (hasSec('core')) return;   // 有核心功能：停產卡片已經在核心功能裡
+        body = el('div', { class: 'core-grid' }, [eolCard()]);
+      }
       else if (s.id === 'recent') body = recentBody();
       else if (s.id === 'inventory') body = inventoryBody();
       else if (s.id === 'customer') body = customerBody();
@@ -539,6 +581,30 @@
     const kids = [el('span', { text: left }), el('span', { class: 'row-r ' + (rightCls || ''), text: right || '' })];
     if (url && url[0] === '#') return el('a', { class: 'row', href: url, onclick: () => { const b = $('search-results'); if (b) b.hidden = true; } }, kids);   // 總入口裡的頁面：同一個分頁打開
     return url ? el('a', { class: 'row', href: url, target: '_blank', rel: 'noopener noreferrer' }, kids) : el('div', { class: 'row' }, kids);
+  }
+
+  const hasSec = (id) => !!(D && D.sections.some((x) => x.id === id));
+  /** 首頁的停產資訊卡片 */
+  function eolCard() {
+    let eolAll = false;
+    const eolList = el('div', { class: 'rows' });
+    const eolMore = el('button', { class: 'card-link as-btn' });
+    function drawEol() {
+      eolList.textContent = '';
+      D.eol.slice(0, 5).forEach((x) => eolList.appendChild(
+        row(x.model + ' → ' + (x.replace || '無直接替代'), eolSub(x), x.lastOrder ? 'warn' : '')));
+      const n = D.eolCount || D.eol.length;
+      if (!n) eolList.appendChild(el('p', { class: 'muted small', text: '目前沒有停產資料' }));
+      eolMore.hidden = !n;
+      eolMore.textContent = '完整清單（' + n + '）';
+    }
+    eolMore.addEventListener('click', () => { location.hash = '#eol'; });
+    drawEol();
+    return el('article', { class: 'card' }, [
+      el('h2', { text: '停產資訊' }),
+      el('p', { class: 'muted small', text: '依品牌整理 · 取代型號 · 停產日期' }),
+      eolList, eolMore
+    ]);
   }
 
   function coreBody() {
@@ -598,26 +664,8 @@
       ])
     ]));
 
-    // 停產資訊
-    let eolAll = false;
-    const eolList = el('div', { class: 'rows' });
-    const eolMore = el('button', { class: 'card-link as-btn' });
-    function drawEol() {
-      eolList.textContent = '';
-      D.eol.slice(0, 5).forEach((x) => eolList.appendChild(
-        row(x.model + ' → ' + (x.replace || '無直接替代'), eolSub(x), x.lastOrder ? 'warn' : '')));
-      const n = D.eolCount || D.eol.length;
-      if (!n) eolList.appendChild(el('p', { class: 'muted small', text: '目前沒有停產資料' }));
-      eolMore.hidden = !n;
-      eolMore.textContent = '完整清單（' + n + '）';
-    }
-    eolMore.addEventListener('click', () => { location.hash = '#eol'; });
-    drawEol();
-    grid.appendChild(el('article', { class: 'card' }, [
-      el('h2', { text: '停產資訊' }),
-      el('p', { class: 'muted small', text: '依品牌整理 · 取代型號 · 停產日期' }),
-      eolList, eolMore
-    ]));
+    // 停產資訊（v1.18.0 起是獨立的「停產清單」權限；有核心功能時放在這裡）
+    if (hasSec('eol')) grid.appendChild(eolCard());
     return grid;
   }
 
@@ -1345,7 +1393,7 @@
     lastHash = location.hash;
     const h = location.hash.replace(/^#/, '').split('/');
     const has = (id) => D && D.sections.some((s) => s.id === id);
-    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && (D.me.role === '管理者' || D.me.canApprove) ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : h[0] === 'receiving' && has('receiving') ? 'receiving' : h[0] === 'docs' && has('core') ? 'docs' : h[0] === 'eol' && has('core') ? 'eol' : '';
+    const view = h[0] === 'samples' && has('samples') ? 'samples' : h[0] === 'orders' && has('core') ? 'orders' : h[0] === 'prices' && has('prices') ? 'prices' : h[0] === 'stocklevel' && has('stocklevel') ? 'stocklevel' : h[0] === 'repair' && has('repair') ? 'repair' : h[0] === 'admin' && D && (D.me.role === '管理者' || D.me.canApprove) ? 'admin' : h[0] === 'worklog' && has('worklog') ? 'worklog' : h[0] === 'receivables' && has('receivables') ? 'receivables' : h[0] === 'receiving' && has('receiving') ? 'receiving' : h[0] === 'docs' && has('core') ? 'docs' : h[0] === 'eol' && has('eol') ? 'eol' : '';
     $('home').hidden = !!view;
     $('view-samples').hidden = view !== 'samples';
     $('view-orders').hidden = view !== 'orders';
@@ -1412,7 +1460,8 @@
   window.GDX = { applyBt: applyBt, applySite: applySite, applyLogoStyle: applyLogoStyle, applyTheme: applyTheme, site: () => (D && D.site) || {}, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
     loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; }, isAdmin: () => !!(D && D.me.role === '管理者'),
     // 登入過期時不要整頁登出：holdLogout(fn) fn() 回傳 true＝現在有不能丟的工作；onRenew(cb) 換到新憑證時呼叫
-    noRepl: noRepl, loadEol: loadEol, eolOf: (model) => { if (!EOL) return null; const k = mk_(model); return EOL.rows.find((x) => mk_(x.model) === k) || null; }, eolState: eolState,
+    hasSec: (id) => hasSec(id), noRepl: noRepl, loadEol: loadEol, eolOf: (model) => { if (!EOL) return null; const k = mk_(model); return EOL.rows.find((x) => mk_(x.model) === k) || null; }, eolState: eolState,
+    startViewAs: startViewAs, viewingAs: () => viewAs(),
     holdLogout: (fn) => holders.push(fn), onRenew: (cb) => renewCbs.push(cb), ensureFresh: ensureFresh, tokenLeft: tokenLeft, needRelogin: needRelogin };
   // 從別的 App 切回來：憑證快到期就先換
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureFresh(10 * 60e3); });
@@ -1420,5 +1469,6 @@
   // 手機版不放大縮小：iPhone 會忽略 viewport 的 user-scalable，另外擋兩指縮放手勢；點兩下放大用 CSS touch-action 關掉
   ['gesturestart', 'gesturechange'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
   document.addEventListener('touchmove', (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  document.addEventListener('DOMContentLoaded', () => { viewAsBar(); });
   document.addEventListener('DOMContentLoaded', () => { try { const s = JSON.parse(localStorage.getItem('gd_site') || 'null'); if (s) applySite(s); } catch (e) { /* 沒存過 */ } bind(); initGsi(); });
 })();

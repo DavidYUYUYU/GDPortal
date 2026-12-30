@@ -23,8 +23,8 @@
     const old = X().prices();
     if (old && Date.now() - (old.loadedAt || 0) > 5 * 60 * 1000) X().dropPrices();
     // 停產清單一起讀（不擋畫面）：卡片上標「已停產／替代型號」
-    if (X().loadEol) X().loadEol(true).catch(() => {});
-    try { await Promise.all([X().loadPrices(), X().loadEol ? X().loadEol(true).catch(() => null) : null]); } catch (e) {
+    const eolOk = X().loadEol && (!X().hasSec || X().hasSec('eol'));   // 沒有停產清單權限就不讀
+    try { await Promise.all([X().loadPrices(), eolOk ? X().loadEol(true).catch(() => null) : null]); } catch (e) {
       box.textContent = ''; box.appendChild(header());
       box.appendChild(el('p', { class: 'warn', text: '讀取失敗：' + e.message })); return;
     }

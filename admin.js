@@ -185,6 +185,13 @@
     const ov = u ? Object.assign({}, u.ov || {}) : {};
     const ov0 = JSON.stringify(u ? u.ov || {} : {});
     const sb = secBox(() => ({ email: u ? u.email : v('au-email'), role: role.value }), ov);
+    // 用他的身分預覽：看他登入後看到的畫面（唯讀、30 分鐘）；自己就不用
+    const me = (X().me() || {}).email;
+    if (u && u.on && u.email !== me && X().startViewAs) kids.push(el('div', { class: 'field va-start' }, [
+      el('button', { type: 'button', class: 'btn eol-b-up', text: '👁 用他的身分預覽', onclick: () => {
+        if (window.confirm('用「' + (u.name || u.email) + '」的身分預覽？\n\n・畫面、區塊、資料都照他的權限顯示\n・全程唯讀，送出、修改、刪除都會被擋下\n・30 分鐘自動結束，會記在稽核紀錄\n\n（有改到一半的設定請先儲存）')) X().startViewAs(u);
+      } }),
+      el('span', { class: 'small muted', text: '照他目前「已儲存」的權限，唯讀、30 分鐘' })]));
     role.addEventListener('change', () => sb._redraw());
     kids.push(sb);
     kids.push(el('div', { class: 'mact' }, [
@@ -213,12 +220,17 @@
   /** 「跟著角色」時看不看得到：跟後端 allowedSectionsRaw_ 同一套規則（新帳號、或表單裡改了角色時用） */
   function baseFor(email, role) {
     const e = String(email || '').trim().toLowerCase();
-    return A.perms.filter((p) => {
+    const one = (p) => {
       if (!p.hasRow) return p.id === 'receiving' ? role === '管理者' || role === 'PM' : p.on;
       if (!p.on) return false;
       if (p.emails.length) return p.emails.indexOf(e) >= 0;
       return !p.roles.length || p.roles.indexOf(role) >= 0;
-    }).map((p) => p.id);
+    };
+    const ok = A.perms.filter(one).map((p) => p.id);
+    // 停產清單：權限表沒設定 → 跟著核心功能（跟後端一樣）
+    const pe = A.perms.find((p) => p.id === 'eol');
+    if (pe && !pe.hasRow) { const i = ok.indexOf('eol'); if (i >= 0) ok.splice(i, 1); if (ok.indexOf('core') >= 0) ok.push('eol'); }
+    return ok;
   }
   /** 「可以看的區塊」：ov 是這個人的個別設定（會直接改這個物件，按儲存／核准才送出）；ctx() 回傳目前表單的 email、角色 */
   function secBox(ctx, ov) {
@@ -229,7 +241,9 @@
       rows.textContent = '';
       const c = ctx(), base = baseFor(c.email, c.role);
       A.perms.forEach((p) => {
-        const cur = ov[p.id] || '', can = cur ? cur === 'on' : base.indexOf(p.id) >= 0;
+        const cur = ov[p.id] || '';
+        let can = cur ? cur === 'on' : base.indexOf(p.id) >= 0;
+        if (p.id === 'eol' && !cur && !p.hasRow) can = ov.core ? ov.core === 'on' : base.indexOf('core') >= 0;   // 沒設定＝跟著核心功能
         const seg = el('div', { class: 'usec-seg', role: 'group', 'aria-label': p.title }, OPTS.map(([k, t]) => el('button', { type: 'button', class: 'usec-b' + (cur === k ? ' on' : ''), 'aria-pressed': String(cur === k), text: t,
           onclick: () => { if (k) ov[p.id] = k; else delete ov[p.id]; draw(); } })));
         const sens = SENS_SEC.indexOf(p.id) >= 0;
