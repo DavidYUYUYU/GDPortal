@@ -637,7 +637,7 @@
       help: [
         ['誰看得到這頁', '跟型號清單一樣：管理者看全部品牌，訂貨 PM 只看自己負責的品牌。'],
         ['資料放哪', '存在 GDPortal 試算表的「停產-品牌」分頁。放在別的檔案（指令碼屬性 EOL_FILE_IDS）的停產資料一樣會讀，但不能在這裡改。'],
-        ['匯入', '原廠給的停產表（CSV 或 .xlsx）直接匯入。表頭中英文都認：Product Line、Discontinued SKU、Description、Discontinuation Date…'],
+        ['匯入', '原廠給的停產 Excel 改到首頁「停產資訊 → 完整清單」的停產清單頁匯入（只有管理員）：好幾個工作表、合併儲存格、英文日期都會自動整理，更新前會先比對。這裡只能手動改單筆。'],
         ['日期', '寫成 2026-12-31。Excel 的日期格式、英文日期（December 31, 2025）匯入時會自動轉；「賣完就停產」這類文字會變成狀態「售完即停」。'],
         ['原廠 Excel', '有好幾個工作表會全部一起讀；合併儲存格（產品線、停產日期只寫在第一列）會自動往下沿用。'],
         ['原廠清單移除的型號', '用「合併」匯入時，可以勾「這次檔案沒有的型號標『原廠清單已移除』」：不會刪掉，只改狀態，歷史資料留著。']
@@ -769,6 +769,7 @@
       body.appendChild(logoBox(kind, body));
     }
     if (S.legacy) body.appendChild(el('p', { class: 'small warn', text: '這個品牌的型號目前在舊的「訂貨型號」分頁。按一次「儲存」就會搬到「訂貨型號-' + S.brand + '」。' }));
+    if (kind === 'eol') body.appendChild(el('p', { class: 'small eol-movehint' }, ['匯入原廠停產 Excel、刪除整份清單，改到 ', el('a', { href: '#eol', text: '停產清單頁' }), '（只有管理員）。這裡可以手動改單筆，例如補替代型號、改狀態。']));
     if (S.other) body.appendChild(el('p', { class: 'small muted', text: '另外有 ' + S.other + ' 筆 ' + S.brand + ' 停產資料放在其他分頁或檔案，一樣有效，但不能在這裡改。' }));
 
     const file = el('input', { type: 'file', accept: '.csv,.xlsx', hidden: true, 'aria-label': '選擇要匯入的檔案' });
@@ -777,7 +778,7 @@
     save.disabled = !S.dirty && !S.legacy;
     body.appendChild(el('div', { class: 'admin-act wrap' }, [
       el('button', { class: 'btn btn-outline', text: '＋ 新增一列', onclick: () => { S.rows.unshift(Object.assign(K.blank(), { fresh: true })); S.q = ''; S.dirty = true; drawList(kind, body); } }),
-      el('button', { class: 'btn btn-outline', text: '匯入到 ' + S.brand, onclick: () => file.click() }),
+      kind === 'eol' ? null : el('button', { class: 'btn btn-outline', text: '匯入到 ' + S.brand, onclick: () => file.click() }),   // 停產清單改到首頁停產頁匯入（管理員）
       el('button', { class: 'btn btn-ghost', text: '匯出 CSV', onclick: () => exportList(kind) }),
       el('button', { class: 'btn btn-ghost', text: '重新整理', onclick: () => { if (!leaveLists()) return; S.reload = true; listTab(kind, body); } }),
       file, save

@@ -469,7 +469,7 @@
     const el = X().el, st = X().eolState(x);
     if (st.k === 'gone') return null;
     const kids = [el('span', { class: 'eol-tag' + (st.k === 'soon' ? ' soon' : ''), text: st.t })];
-    if (x.replace) {
+    if (x.replace && !(X().noRepl && X().noRepl(x.replace))) {
       kids.push(el('span', { class: 'small', text: ' 替代：' }));
       kids.push(el('button', { type: 'button', class: 'eol-rep small', text: x.replace.slice(0, 60), title: '查 ' + x.replace,
         onclick: () => { const inp = box && box.querySelector('input[type=search]'); if (inp) { inp.value = (x.replace.match(/[A-Z0-9][A-Z0-9+\-\/=.]*\d[A-Z0-9+\-\/=.]*/i) || [x.replace])[0]; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); } } }));
