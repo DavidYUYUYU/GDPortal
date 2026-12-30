@@ -350,6 +350,7 @@
   async function openBatch(id) {
     try { B = await X().api('recv.get', { id: id }); } catch (e) { paint([header(id), X().el('p', { class: 'warn', text: '載入失敗：' + e.message })]); return; }
     loadFails();
+    restoreQ();
     if (!cur || !B.lines.some((l) => l.model === cur)) { const n = B.lines.find((l) => !l.noSn && l.got < l.qty) || B.lines[0]; cur = n ? n.model : ''; }
     renderBatch();
   }
@@ -416,6 +417,38 @@
   /* ---------- 掃箱號（出貨明細建的到貨單） ---------- */
 
   const cq = [];          // 待送出的掃描（照順序一筆一筆送）
+  // 還沒上傳的箱子也存在這台裝置：被登出、關掉網頁、手機重開都不會掉，下次打開這張到貨單自動補傳
+  const qKey = (id) => 'gd_recv_q_' + id;
+  let cqId = '';
+  function saveQ() {
+    if (!cqId) return;
+    try { if (cq.length) localStorage.setItem(qKey(cqId), JSON.stringify(cq.map((j) => j.code))); else localStorage.removeItem(qKey(cqId)); } catch (e) { /* 存不了就只在記憶體 */ }
+    // 等重新登入時，數字跟著更新
+    const bar = document.getElementById('relogin-bar'), sub = document.getElementById('relogin-sub');
+    if (bar && !bar.hidden && sub && cq.length) sub.textContent = cq.length + ' 箱先存在這台裝置，重新登入後會自動補傳，不會掉';
+    if (renewWait && cq.length) updPend('⚠ 登入過期：' + cq.length + ' 箱先存在這台裝置，按上方的 Google 按鈕重新登入後自動補傳');
+  }
+  function restoreQ() {
+    if (!B) return;
+    if (cqId && cqId !== B.id && cq.length) return;   // 別張單還在送，先不換
+    cqId = B.id;
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(qKey(B.id)) || '[]') || []; } catch (e) { saved = []; }
+    let n = 0;
+    saved.forEach((code) => {
+      if (cq.some((j) => j.code === code)) return;
+      const c = B.cartons && B.cartons.find((x) => x.carton === code);
+      if (!c || c.st) return;   // 雲端已經有了（之前其實送成功）就不用補
+      c.st = '已到'; c.at = '剛剛';
+      B.lines.forEach((l) => c.items.forEach((x) => { if (key(x.model) === key(l.model)) l.got += x.qty; }));
+      cq.push({ code: code }); n++;
+    });
+    if (n) { X().toast('上次還有 ' + n + ' 箱沒上傳，現在自動補傳'); setTimeout(cSend, 300); }
+    saveQ();
+  }
+  X().holdLogout(Object.assign(() => cq.length > 0 || !!document.querySelector('.rv-cscan'), { count: () => cq.length }));
+  let renewWait = null;
+  X().onRenew(() => { if (renewWait) { const r = renewWait; renewWait = null; r(); } if (cq.length) cSend(); });
   let cBusy = false, cLast = [], cPanel = null, selMode = false, cPause = false;
   const sel = new Set();   // 選取模式勾的箱號
   function cStats() {
@@ -437,7 +470,7 @@
     if (ed) {
       // 查箱模式：掃了只顯示箱子裡有什麼，不會算到貨（拆箱、找貨用）
       const camBtn = el('button', { class: 'btn btn-primary rv-box', text: lookMode ? '📷 用鏡頭查箱' : '📷 用鏡頭掃箱號',
-        onclick: () => S().openCamera(lookMode ? onLook : onCarton, true, { noPhoto: true, title: lookMode ? '查箱（只查，不入庫）' : '掃箱號', formats: ['CODE_128'] }) });
+        onclick: () => { X().ensureFresh(15 * 60e3); S().openCamera(lookMode ? onLook : onCarton, true, { noPhoto: true, title: lookMode ? '查箱（只查，不入庫）' : '掃箱號', formats: ['CODE_128'] }); } });
       const lookBtn = el('button', { type: 'button', class: 'btn ' + (lookMode ? 'btn-primary rv-lookon' : 'btn-outline') + ' rv-lookbtn', 'aria-pressed': String(lookMode),
         text: lookMode ? '✕ 結束查箱' : '🔍 查箱（不入庫）', onclick: () => { lookMode = !lookMode; lookLast = null; redrawCartons(true); const ci = document.querySelector('.rv-cscan'); if (ci) ci.focus({ preventScroll: true }); } });
       wrap.appendChild(el('div', { class: 'rv-camrow' }, [camBtn, lookBtn]));
@@ -731,7 +764,8 @@
   // 別台手機或電腦改過狀態：回到這個畫面、或每 30 秒（沒在處理事情時）重新讀一次，兩邊才會一致
   function syncB() {
     if (!B || !document.querySelector('.rv-cscan') || document.hidden || cBusy || cq.length || cPause || gBusy) return;
-    if (Date.now() - cLastSend < 60000) return;   // 剛剛還在掃：不打擾，也省請求次數
+    if (Date.now() - cLastSend < 60000) return;
+    if (X().tokenLeft && X().tokenLeft() < 60000) return;   // 登入快過期：不要自動同步（會跳重新登入）   // 剛剛還在掃：不打擾，也省請求次數
     if (document.getElementById('rv-modal') || document.getElementById('scan-modal')) return;
     reloadB();
   }
@@ -837,7 +871,7 @@
     {
       c.st = '已到'; c.at = '剛剛'; c.items.forEach((x) => { x.got = x.qty; });
       B.lines.forEach((l) => { c.items.forEach((x) => { if (key(x.model) === key(l.model)) l.got += x.qty; }); });
-      cq.push({ code: code }); cSend();
+      cqId = B.id; cq.push({ code: code }); saveQ(); cSend();
       S().beep(true);
       const st = cStats();
       const r = logC(true, '✓ 第 ' + st.got + ' / ' + st.all + ' 箱　…' + code.slice(-6) + '：' + c.items.map((x) => x.model + ' ×' + x.qty).join('、') + (st.got === st.all ? '　全部到齊！' : ''), code);
@@ -1027,6 +1061,12 @@
         let res;
         try { res = await X().api('recv.cartons', { id: B.id, codes: codes }, { silent: true }); }
         catch (e) {
+          if (e.relogin) {
+            // 登入過期：箱子留著（也存在這台裝置），等重新登入完再送
+            updPend('⚠ 登入過期：' + cq.length + ' 箱先存在這台裝置，按上方的 Google 按鈕重新登入後自動補傳');
+            await new Promise((r) => { renewWait = r; });
+            continue;
+          }
           if (retryable(e.message)) {
             // 暫時上不去（網路、或雲端暫停）：箱子留在這台排隊，過一下自動重送，不會掉
             cFail++;
@@ -1036,10 +1076,10 @@
             continue;
           }
           X().toast(codes.length + ' 箱沒有存到：' + e.message);
-          cq.splice(0, batch.length); await reloadB(); continue;
+          cq.splice(0, batch.length); saveQ(); await reloadB(); continue;
         }
         cFail = 0;
-        cq.splice(0, batch.length);
+        cq.splice(0, batch.length); saveQ();
         let need = false;
         (res.results || []).forEach((r) => {
           if (r.err) { X().toast('箱號 …' + r.code.slice(-6) + ' 沒有存到：' + r.err); need = true; return; }
@@ -1372,7 +1412,7 @@
       try {
         await waitQ();
         const r = await X().api('recv.delete', { id: B.id, confirm: inp.value.trim() });
-        try { localStorage.removeItem('gd_recv_fail_' + B.id); } catch (e) { /* 沒存過 */ }
+        try { localStorage.removeItem('gd_recv_fail_' + B.id); localStorage.removeItem('gd_recv_q_' + B.id); } catch (e) { /* 沒存過 */ }
         closeModal(); X().toast('已刪除 ' + r.id); B = null; openList();
       } catch (e) { msg.textContent = e.message; go.disabled = false; }
     });

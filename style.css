@@ -1068,3 +1068,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulati
 .usec-r.no{color:#888}
 @media (max-width:520px){.usec-row{grid-template-columns:1fr auto}.usec-seg{grid-column:1/2}.usec-r{grid-column:2/3;grid-row:1/3;align-self:center}}
 .usec-fold{margin:8px 0}.usec-fold>summary{cursor:pointer;color:#1C5FB8;font-size:14px;padding:4px 0}
+.relogin-bar{position:fixed;left:8px;right:8px;top:8px;z-index:9999;background:#FFF4CE;border:1px solid #C9A227;color:#5C4500;padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 4px 16px rgba(0,0,0,.15)}
+.relogin-bar[hidden]{display:none}
+.relogin-t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.relogin-gsi{min-height:32px}

@@ -5,7 +5,7 @@
  * - 連結只接受 https。
  */
 (function () {
-  const FRONT_VER = 'v1.16.1';   // 前端版本：跟後端不一樣就提醒
+  const FRONT_VER = 'v1.16.2';   // 前端版本：跟後端不一樣就提醒
   'use strict';
 
   const CFG = window.GD_CONFIG || {};
@@ -105,7 +105,35 @@
     token = resp.credential;
     sessionStorage.setItem(TOK_KEY, token);
     if (!D) load();               // 已經在畫面中時只換新憑證，不重新載入
+    else { hideRelogin(); renewCbs.slice().forEach((f) => { try { f(); } catch (e) { /* 一個失敗不影響其他 */ } }); }
   }
+
+  /* ---------- 登入過期但畫面上有不能丟的工作（例如到貨掃描）：不跳回登入頁，在原畫面重新登入 ---------- */
+  const holders = [], renewCbs = [];
+  const holding = () => holders.some((f) => { try { return !!f(); } catch (e) { return false; } });
+  function needRelogin() {
+    let bar = $('relogin-bar');
+    if (!bar) {
+      const gb = el('div', { class: 'relogin-gsi' });
+      bar = el('div', { id: 'relogin-bar', class: 'relogin-bar', role: 'alert' }, [
+        el('div', { class: 'relogin-t' }, [el('b', { text: '登入過期了' }), el('span', { class: 'small', id: 'relogin-sub', text: '剛剛做的先存在這台裝置，重新登入後會自動補傳，不會掉' })]),
+        gb]);
+      document.body.appendChild(bar);
+      bar._gb = gb;
+    }
+    bar.hidden = false;
+    const sub = $('relogin-sub'); const n = holders.map((f) => f.count ? f.count() : 0).reduce((a, b) => a + b, 0);
+    if (sub && n) sub.textContent = n + ' 筆先存在這台裝置，重新登入後會自動補傳，不會掉';
+    if (window.google && google.accounts) {
+      bar._gb.textContent = '';
+      google.accounts.id.renderButton(bar._gb, { theme: 'filled_black', size: 'medium', text: 'signin', locale: 'zh-TW' });
+      google.accounts.id.prompt();
+    }
+  }
+  function hideRelogin() { const b = $('relogin-bar'); if (b) b.hidden = true; }
+  /** 剩不到 ms 毫秒就先請 Google 換新憑證（不擋畫面） */
+  function ensureFresh(ms) { if (token && tokenExp(token) - Date.now() < ms && window.google && google.accounts) google.accounts.id.prompt(); }
+  const tokenLeft = () => (token ? tokenExp(token) - Date.now() : 0);
 
   function initGsi() {
     if (!window.google || !google.accounts) { setTimeout(initGsi, 200); return; }
@@ -211,7 +239,10 @@
   }
 
   async function api(action, data, opts) {
-    if (!token || tokenExp(token) < Date.now() + 30000) { logout('登入已過期，請重新登入'); throw new Error('expired'); }
+    if (!token || tokenExp(token) < Date.now() + 30000) {
+      if (token && holding()) { needRelogin(); const er = new Error('登入過期，請按上方的 Google 按鈕重新登入'); er.relogin = true; throw er; }
+      logout('登入已過期，請重新登入'); throw new Error('expired');
+    }
     const job = (opts && opts.silent) || LOAD_SILENT.test(action) ? null : loadStart(action);
     let ok = false;
     try {
@@ -231,7 +262,10 @@
     const json = await res.json();
     if (!json.ok) {
       if (json.join) { showJoin(json.join, json.error); throw new Error('join'); }
-      if (json.relogin) logout('這個帳號沒有使用權限，或登入已過期');
+      if (json.relogin) {
+        if (token && holding() && tokenExp(token) < Date.now() + 120000) { needRelogin(); const er = new Error('登入過期，請按上方的 Google 按鈕重新登入'); er.relogin = true; throw er; }
+        logout('這個帳號沒有使用權限，或登入已過期');
+      }
       throw new Error(json.error || '錯誤');
     }
     return json.data;
@@ -1131,7 +1165,11 @@
   window.addEventListener('beforeunload', (e) => { if (Object.keys(stores).some((k) => stores[k].dirty())) { Object.keys(stores).forEach((k) => stores[k].flush()); e.preventDefault(); e.returnValue = ''; } });
 
   window.GDX = { applyBt: applyBt, applySite: applySite, applyLogoStyle: applyLogoStyle, applyTheme: applyTheme, site: () => (D && D.site) || {}, api: api, el: el, toast: toast, norm: norm, rank: rank, store: store, me: () => (D && D.me) || {},
-    loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; }, isAdmin: () => !!(D && D.me.role === '管理者') };
+    loadPrices: loadPrices, prices: () => P, dropPrices: () => { P = null; }, isAdmin: () => !!(D && D.me.role === '管理者'),
+    // 登入過期時不要整頁登出：holdLogout(fn) fn() 回傳 true＝現在有不能丟的工作；onRenew(cb) 換到新憑證時呼叫
+    holdLogout: (fn) => holders.push(fn), onRenew: (cb) => renewCbs.push(cb), ensureFresh: ensureFresh, tokenLeft: tokenLeft, needRelogin: needRelogin };
+  // 從別的 App 切回來：憑證快到期就先換
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureFresh(10 * 60e3); });
 
   // 手機版不放大縮小：iPhone 會忽略 viewport 的 user-scalable，另外擋兩指縮放手勢；點兩下放大用 CSS touch-action 關掉
   ['gesturestart', 'gesturechange'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
