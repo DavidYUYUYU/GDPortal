@@ -552,7 +552,7 @@
         ['回覆業務', '在單上進度表底下打字按「留言」（例如原廠缺貨、改替代型號），業務會收到通知。'],
         ['到貨', '貨到台灣後勾選單 → 狀態選「已到貨」→ 套用，業務會收到通知，單子就結案。'],
         ['取消', '原廠停產或業務不要了：按「取消此單」並寫原因，業務會收到通知。'],
-        ['型號與停產', '「型號清單」管理業務能選哪些型號（可以匯入 CSV）；「停產清單」裡的型號，業務選型號時會自動隱藏。'],
+        ['型號與停產', '「型號清單」管理業務能選哪些型號（可以匯入 CSV）；「停產清單」裡停產日期已過的型號，業務選型號時會自動隱藏（即將停產、售完即停的照樣可以訂）。'],
         ['匯出與週報', '「管理」可以匯出 CSV；每週五系統會自動寄週報 Excel（設定在「帳號與權限 → 通知與排程」）。']
       ])
     ]));
@@ -591,7 +591,7 @@
   const KINDS = {
     models: {
       title: '型號清單', list: 'orders.models', save: 'orders.modelsave', file: '訂貨型號', unit: '個型號',
-      intro: '這裡就是業務訂貨時可以選的型號。改完按「儲存」才會生效；停產清單裡有的型號，訂貨頁會自動隱藏。',
+      intro: '這裡就是業務訂貨時可以選的型號。改完按「儲存」才會生效；停產清單裡停產日期已過的型號，訂貨頁會自動隱藏。',
       cols: [{ k: 'model', h: '型號', max: 60, req: true }, { k: 'name', h: '品名', max: 120 }, { k: 'cat', h: '類別', max: 40, ph: '大類｜小類' }, { k: 'on', h: '啟用', check: true }, { k: 'note', h: '備註', max: 200 }],
       imp: [['model', '型號（必填）'], ['name', '品名'], ['desc', '品名空白或跟型號一樣時，改用'], ['cat', '類別'], ['on', '啟用'], ['note', '備註'], ['brand', '品牌（只匯入這個品牌的列）']],
       blank: () => ({ model: '', name: '', cat: '', on: true, note: '' }),
@@ -617,9 +617,9 @@
       title: '停產清單', list: 'orders.eol', save: 'orders.eolsave', file: '停產', unit: '筆',
       intro: '首頁的停產資訊、搜尋、庫存水位、訂貨頁隱藏停產型號，都讀這份清單。改完按「儲存」，大約 1 分鐘內各處生效。',
       cols: [{ k: 'line', h: '產品線', max: 40 }, { k: 'model', h: '型號', max: 60, req: true }, { k: 'desc', h: '說明', max: 120 },
-        { k: 'date', h: '停產日期', max: 20, ph: 'YYYY-MM-DD' }, { k: 'replace', h: '取代型號', max: 80 }, { k: 'note', h: '備註', max: 160 }],
-      imp: [['model', '型號（必填）'], ['line', '產品線'], ['desc', '說明'], ['date', '停產日期'], ['replace', '取代型號'], ['note', '備註'], ['brand', '品牌（只匯入這個品牌的列）']],
-      blank: () => ({ line: '', model: '', desc: '', date: '', replace: '', note: '' }),
+        { k: 'date', h: '停產日期', max: 20, ph: 'YYYY-MM-DD' }, { k: 'status', h: '狀態', max: 20, ph: '售完即停…' }, { k: 'replace', h: '取代型號', max: 80 }, { k: 'note', h: '備註', max: 160 }],
+      imp: [['model', '型號（必填）'], ['line', '產品線'], ['desc', '說明'], ['date', '停產日期'], ['status', '狀態'], ['replace', '取代型號'], ['note', '備註'], ['brand', '品牌（只匯入這個品牌的列）']],
+      blank: () => ({ line: '', model: '', desc: '', date: '', status: '', replace: '', note: '' }),
       guess(h, find) {   // 跟後端 Eol.gs 的認法一樣：先認取代，型號才不會被搶走
         const m = {}, used = [];
         const take = (k, re) => { const j = find(re, used); if (j >= 0) { m[k] = j; used.push(j); } };
@@ -627,7 +627,8 @@
         take('date', /停產日|停產日期|公告日|discontinu.*date|eoldate|^date$|日期/);
         take('brand', /^(品牌|brand)$/);
         take('line', /產品線|productline|系列|series|category|分類/);
-        take('model', /型號|discontinuedsku|^sku|model|料號|partno|partnumber/);
+        take('status', /^(狀態|status)$/);
+        take('model', /型號|discontinue[d]?sku|^sku|sku$|model|料號|partno|partnumber/);
         take('desc', /說明|description|品名|名稱|^name$/);
         take('note', /備註|note|remark|comment/);
         return m;
@@ -637,7 +638,9 @@
         ['誰看得到這頁', '跟型號清單一樣：管理者看全部品牌，訂貨 PM 只看自己負責的品牌。'],
         ['資料放哪', '存在 GDPortal 試算表的「停產-品牌」分頁。放在別的檔案（指令碼屬性 EOL_FILE_IDS）的停產資料一樣會讀，但不能在這裡改。'],
         ['匯入', '原廠給的停產表（CSV 或 .xlsx）直接匯入。表頭中英文都認：Product Line、Discontinued SKU、Description、Discontinuation Date…'],
-        ['日期', '寫成 2026-12-31。Excel 的日期格式匯入時會自動轉。']
+        ['日期', '寫成 2026-12-31。Excel 的日期格式、英文日期（December 31, 2025）匯入時會自動轉；「賣完就停產」這類文字會變成狀態「售完即停」。'],
+        ['原廠 Excel', '有好幾個工作表會全部一起讀；合併儲存格（產品線、停產日期只寫在第一列）會自動往下沿用。'],
+        ['原廠清單移除的型號', '用「合併」匯入時，可以勾「這次檔案沒有的型號標『原廠清單已移除』」：不會刪掉，只改狀態，歷史資料留著。']
       ]
     }
   };
@@ -819,7 +822,7 @@
         if (c.k !== 'model') return el('td', {}, [i]);
         const dup = r.model && cnt[mkey(r.model)] > 1;
         return el('td', {}, [el('div', { class: 'mt-cell' }, [i,
-          r.eol ? el('span', { class: 'stag muted', text: '停產', title: '停產清單裡有，訂貨頁不顯示' }) : null,
+          r.eol ? el('span', { class: 'stag muted', text: '停產', title: '停產日期已過，訂貨頁不顯示' }) : null,
           dup ? el('span', { class: 'stag bad', text: '重複' }) : null])]);
       });
       const del = el('button', { class: 'mini', text: '✕', 'aria-label': '刪除 ' + label, onclick: () => { S.rows.splice(S.rows.indexOf(r), 1); mark(); drawList(kind, body); } });
@@ -851,7 +854,9 @@
       ST[kind] = { brand: r.brand, brands: r.brands, rows: r.rows, ver: r.ver, legacy: r.legacy, other: r.other || 0, cfg: r.cfg || S.cfg, dirty: false, q: S.q, imp: null, picked: true };
       if (kind === 'models') I.models = I.models.filter((m) => m.brand !== r.brand).concat(r.rows.filter((x) => x.on && !x.eol).map((x) => ({ brand: r.brand, model: x.model, name: x.name, cat: x.cat || '' })));
       if (kind === 'eol') {   // 停產的型號，新增申請頁馬上不顯示；型號清單下次打開重新讀（停產標記才會對）
-        const gone = {}; r.rows.forEach((x) => { gone[mkey(x.model)] = true; });
+        // 跟後端同一套：停產日期已過、或沒日期也沒狀態的才藏；即將停產、售完即停、原廠清單已移除照樣可以訂
+        const td = new Date(), today = td.getFullYear() + '-' + String(td.getMonth() + 1).padStart(2, '0') + '-' + String(td.getDate()).padStart(2, '0');
+        const gone = {}; r.rows.forEach((x) => { const st = String(x.status || ''), d = String(x.date || ''); if (/原廠清單已移除|售完|賣完/.test(st) || (/^\d{4}-\d{2}-\d{2}$/.test(d) && d > today)) return; gone[mkey(x.model)] = true; });
         I.models = I.models.filter((m) => m.brand !== r.brand || !gone[mkey(m.model)]);
         ST.models = null;
       }
@@ -877,7 +882,50 @@
     if (/^\d{5}(\.\d+)?$/.test(s)) { const d = new Date(Math.round((Number(s) - 25569) * 864e5)); return d.toISOString().slice(0, 10); }
     const m = s.match(/^(\d{4})[\/.\-年](\d{1,2})[\/.\-月](\d{1,2})/);
     if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+    const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    let e = s.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})$/);   // December 31, 2025
+    if (e && MON[e[1].slice(0, 3).toLowerCase()]) return e[3] + '-' + String(MON[e[1].slice(0, 3).toLowerCase()]).padStart(2, '0') + '-' + e[2].padStart(2, '0');
+    e = s.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/);       // 31 December 2025
+    if (e && MON[e[2].slice(0, 3).toLowerCase()]) return e[3] + '-' + String(MON[e[2].slice(0, 3).toLowerCase()]).padStart(2, '0') + '-' + e[1].padStart(2, '0');
     return s;
+  }
+  /** 停產表：每個工作表各自找表頭、合併儲存格往下沿用，整理成同一種欄位（原廠 Excel 常常好幾張表、欄位不一樣） */
+  async function eolSheets(f) {
+    await window.GDScan.loadScript('lib/xlsx.full.min.js');
+    const wb = window.XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: 'array', cellDates: true });
+    const H = ['產品線', '型號', '說明', '停產日期', '狀態', '取代型號', '備註', '品牌', '工作表'];
+    const out = [];
+    wb.SheetNames.forEach((name) => {
+      if (/範本|說明|readme/i.test(name)) return;
+      const raw = window.XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' })
+        .map((r) => r.map((v) => (v instanceof Date ? new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) : String(v == null ? '' : v).replace(/\s+/g, ' ').trim())));
+      let hr = -1, m = null;
+      for (let i = 0; i < Math.min(15, raw.length) && hr < 0; i++) {
+        const h = raw[i].map((v) => String(v || '').replace(/[\s\u3000]+/g, '').toLowerCase());
+        const g = KINDS.eol.guess(h, (re, not) => h.findIndex((x, j) => x && re.test(x) && (not || []).indexOf(j) < 0));
+        if (g.model >= 0 && Object.keys(g).filter((k) => g[k] >= 0).length >= 2) { hr = i; m = g; }
+      }
+      if (hr < 0) return;
+      const keep = { line: '', date: '', brand: '' };
+      raw.slice(hr + 1).forEach((r) => {
+        const g = (k) => (m[k] >= 0 ? String(r[m[k]] || '') : '');
+        ['line', 'date', 'brand'].forEach((k) => { if (g(k)) keep[k] = g(k); });   // 合併儲存格：空白＝沿用上一列
+        const model = g('model');
+        if (!model) return;
+        let date = normDate(keep.date), status = g('status'), note = g('note');
+        if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {   // 不是日期的文字
+          if (/deplet|stock|售完|賣完|庫存/i.test(date)) status = status || '售完即停';
+          note = note || date; date = '';
+        }
+        out.push([keep.line, model, g('desc'), date, status, g('replace'), note, keep.brand, name.trim()]);
+      });
+    });
+    if (!out.length) throw new Error('每個工作表都找不到「型號／SKU」欄');
+    // 原廠清單偶爾同一個型號列兩次：留第一筆，空的欄位用後面那筆補
+    const seen = {}, uniq = [];
+    out.forEach((r) => { const k = mkey(r[1]); if (seen[k]) { r.forEach((v, i) => { if (!seen[k][i] && v) seen[k][i] = v; }); return; } seen[k] = r; uniq.push(r); });
+    out.length = 0; uniq.forEach((r) => out.push(r));
+    return { head: H, data: out, map: { line: 0, model: 1, desc: 2, date: 3, status: 4, replace: 5, note: 6, brand: 7 }, sheets: wb.SheetNames.length };
   }
 
   /* 匯入：瀏覽器讀檔 → 對欄位 → 合併或取代到表格 → 使用者看過再按儲存 */
@@ -893,6 +941,13 @@
       }
     }
     const K = KINDS[kind], S = ST[kind];
+    if (kind === 'eol' && /\.xlsx$/i.test(f.name)) {
+      try {
+        const e = await eolSheets(f);
+        S.imp = { file: f.name, head: e.head, data: e.data, map: e.map, mode: 'merge', markGone: true, sheets: e.sheets };
+        drawList(kind, body); return;
+      } catch (e) { if (!/密碼|password|encrypt/i.test(e.message)) { X().toast('讀不了：' + e.message); return; } }   // 有密碼的走原本的方式
+    }
     let raw;
     try { raw = await window.GDSalesFile.rows(f); }
     catch (e) {
@@ -941,6 +996,33 @@
     return { rows: out, skipBrand: skipBrand, noModel: noModel };
   }
 
+  /** 停產匯入前比對：新增、有改（哪些欄位）、這次檔案沒有的 */
+  function eolDiff(S, rows, p) {
+    const el = X().el;
+    const cur = {}; S.rows.forEach((x) => { cur[mkey(x.model)] = x; });
+    const F = [['line', '產品線'], ['desc', '說明'], ['date', '停產日期'], ['status', '狀態'], ['replace', '取代型號'], ['note', '備註']];
+    const add = [], chg = [], seen = {};
+    rows.forEach((x) => {
+      const k = mkey(x.model); seen[k] = 1;
+      const o = cur[k];
+      if (!o) { add.push(x); return; }
+      const d = F.filter(([f]) => x[f] !== null && x[f] !== undefined && x[f] !== '' && String(x[f]) !== String(o[f] || ''));
+      if (d.length) chg.push({ x: x, o: o, d: d });
+    });
+    const gone = S.rows.filter((x) => !seen[mkey(x.model)] && x.status !== '原廠清單已移除');
+    const box = el('div', { class: 'eol-diff' }, [
+      el('div', { class: 'eol-diff-n' }, [
+        el('span', { class: 'ok', text: '新增 ' + add.length }),
+        el('span', { class: 'warn', text: '有改 ' + chg.length }),
+        el('span', { class: 'muted', text: '這次檔案沒有 ' + gone.length + (p.mode === 'replace' ? '（取代會刪掉）' : p.markGone !== false ? '（標「原廠清單已移除」）' : '（保留不動）') })])]);
+    const ex = [];
+    chg.slice(0, 4).forEach((c) => ex.push(c.x.model + '：' + c.d.map(([f, h]) => h + ' ' + (c.o[f] || '（空）') + ' → ' + c.x[f]).join('；')));
+    add.slice(0, 3).forEach((x) => ex.push('新增 ' + x.model + (x.date ? '（' + x.date + ' 停產）' : '')));
+    gone.slice(0, 3).forEach((x) => ex.push('這次沒有 ' + x.model));
+    if (ex.length) box.appendChild(el('ul', { class: 'small eol-diff-ex' }, ex.map((t) => el('li', { text: t }))));
+    return box;
+  }
+
   function importPanel(kind, body) {
     const el = X().el, K = KINDS[kind], S = ST[kind], p = S.imp;
     const box2 = el('div', { class: 'nrule imp' });
@@ -960,6 +1042,11 @@
       return el('label', { class: 'ck small' }, [r, x[1]]);
     });
     box2.appendChild(el('div', { class: 'nrow col' }, modes));
+    if (kind === 'eol') {
+      const ck = el('input', { type: 'checkbox' }); ck.checked = p.markGone !== false;
+      ck.addEventListener('change', () => { p.markGone = ck.checked; preview(); });
+      box2.appendChild(el('label', { class: 'ck small' }, [ck, '合併時，這次檔案沒有的型號標「原廠清單已移除」（不刪除）']));
+    }
     const pv = el('div', { class: 'small' }); box2.appendChild(pv);
     const go = el('button', { class: 'btn btn-primary', text: '套用到表格' });
     box2.appendChild(el('div', { class: 'admin-act' }, [go, el('button', { class: 'btn btn-ghost', text: '取消匯入', onclick: () => { S.imp = null; drawList(kind, body); } })]));
@@ -978,7 +1065,8 @@
         const mine = hit(S.brand), best = Object.keys(by).filter((b) => b !== S.brand).map((b) => [b, hit(b)]).sort((a, b) => b[1] - a[1])[0];
         if (best && best[1] > r.rows.length * 0.3 && best[1] > mine) pv.appendChild(el('p', { class: 'warn', text: '⚠ 這個檔案有 ' + best[1] + ' 個型號已經在 ' + best[0] + ' 的清單裡，你現在要匯入的是 ' + S.brand + '。確定沒選錯品牌嗎？' }));
       }
-      pv.appendChild(el('p', { text: '檔案可匯入 ' + r.rows.length + ' ' + K.unit + (p.mode === 'merge' ? '（新增 ' + fresh + '、更新 ' + (r.rows.length - fresh) + '）' : '（表格會換成這 ' + r.rows.length + ' ' + K.unit + '）') +
+      if (kind === 'eol') pv.appendChild(eolDiff(S, r.rows, p));
+      pv.appendChild(el('p', { text: (p.sheets > 1 ? '讀了 ' + p.sheets + ' 個工作表，' : '') + '檔案可匯入 ' + r.rows.length + ' ' + K.unit + (p.mode === 'merge' ? '（新增 ' + fresh + '、更新 ' + (r.rows.length - fresh) + '）' : '（表格會換成這 ' + r.rows.length + ' ' + K.unit + '）') +
         (r.skipBrand ? '｜品牌不是 ' + S.brand + ' 的 ' + r.skipBrand + ' 列略過' : '') + (r.noModel ? '｜沒有型號的 ' + r.noModel + ' 列略過' : '') }));
       pv.appendChild(el('div', { class: 'mtable-wrap' }, [el('table', { class: 'mtable mini' }, [
         el('thead', {}, [el('tr', {}, visCols(kind, S).map((c) => el('th', { text: c.h })))]),
@@ -995,9 +1083,15 @@
         const idx = {}; S.rows.forEach((x) => { idx[mkey(x.model)] = x; });
         r.rows.forEach((x) => {
           const k = mkey(x.model), cur = idx[k];
-          if (cur) Object.keys(x).forEach((f) => { if (f !== 'model' && x[f] !== null && x[f] !== '' && x[f] !== undefined) cur[f] = x[f]; });
-          else { const n = fill(x); S.rows.push(n); idx[k] = n; }
+          if (cur) {
+            if (kind === 'eol' && cur.status === '原廠清單已移除') cur.status = '';   // 又出現在原廠清單：拿掉「已移除」
+            Object.keys(x).forEach((f) => { if (f !== 'model' && x[f] !== null && x[f] !== '' && x[f] !== undefined) cur[f] = x[f]; });
+          } else { const n = fill(x); S.rows.push(n); idx[k] = n; }
         });
+        if (kind === 'eol' && p.markGone !== false) {
+          const inFile = {}; r.rows.forEach((x) => { inFile[mkey(x.model)] = 1; });
+          S.rows.forEach((x) => { if (!inFile[mkey(x.model)] && x.status !== '原廠清單已移除') x.status = '原廠清單已移除'; });
+        }
       }
       S.src = '匯入 ' + p.file;
       S.imp = null; S.dirty = true; S.q = '';

@@ -22,7 +22,9 @@
     // 頁面開著超過 5 分鐘，價格表可能改過了：重新讀
     const old = X().prices();
     if (old && Date.now() - (old.loadedAt || 0) > 5 * 60 * 1000) X().dropPrices();
-    try { await X().loadPrices(); } catch (e) {
+    // 停產清單一起讀（不擋畫面）：卡片上標「已停產／替代型號」
+    if (X().loadEol) X().loadEol(true).catch(() => {});
+    try { await Promise.all([X().loadPrices(), X().loadEol ? X().loadEol(true).catch(() => null) : null]); } catch (e) {
       box.textContent = ''; box.appendChild(header());
       box.appendChild(el('p', { class: 'warn', text: '讀取失敗：' + e.message })); return;
     }
@@ -448,6 +450,7 @@
         it.manual ? el('span', { class: 'stag info', text: '手動' + (it.manual.at ? ' ' + it.manual.at : ''), title: it.manual.over ? '價格表也有這個型號，以手動輸入為準' : '價格表沒有，手動新增的' }) : null,
         el('span', { class: 'muted small', text: [it.name, it.cat].filter(Boolean).join('｜') })
       ]),
+      eolNote(it.model),
       el('div', { class: 'pgrid' }, cells),
       canSI ? el('p', { class: 'muted small', text: it.siWhy }) : null,
       it.manual && it.manual.note ? el('p', { class: 'muted small', text: '備註：' + it.manual.note }) : null,
@@ -457,6 +460,22 @@
         navigator.clipboard.writeText(text).then(() => X().toast('已複製'), () => X().toast('無法複製'));
       } }), X().prices().canEdit ? el('button', { class: 'copy', text: it.manual ? '修改手動價格' : '手動改價格', onclick: () => editForm(form, it) }) : null])
     ]);
+  }
+
+  /** 停產標示：已停產／即將停產＋替代型號（點替代型號直接查） */
+  function eolNote(model) {
+    const x = X().eolOf ? X().eolOf(model) : null;
+    if (!x) return null;
+    const el = X().el, st = X().eolState(x);
+    if (st.k === 'gone') return null;
+    const kids = [el('span', { class: 'eol-tag' + (st.k === 'soon' ? ' soon' : ''), text: st.t })];
+    if (x.replace) {
+      kids.push(el('span', { class: 'small', text: ' 替代：' }));
+      kids.push(el('button', { type: 'button', class: 'eol-rep small', text: x.replace.slice(0, 60), title: '查 ' + x.replace,
+        onclick: () => { const inp = box && box.querySelector('input[type=search]'); if (inp) { inp.value = (x.replace.match(/[A-Z0-9][A-Z0-9+\-\/=.]*\d[A-Z0-9+\-\/=.]*/i) || [x.replace])[0]; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); } } }));
+    } else kids.push(el('span', { class: 'small muted', text: ' 無直接替代' }));
+    if (x.note) kids.push(el('span', { class: 'small muted', text: '・' + x.note.slice(0, 80) }));
+    return el('p', { class: 'eol-pnote' }, kids);
   }
 
   /* ---------- 國外平台連結：價格表有連結就用；沒有就用範本產生搜尋連結 ---------- */
